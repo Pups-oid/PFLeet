@@ -1,0 +1,30 @@
+﻿GET /api/v2/firewall/aliases | params: [('limit', 'query', False), ('offset', 'query', False), ('sort_by', 'query', False), ('sort_order', 'query', False), ('sort_flags', 'query', False), ('query', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}}]}
+DELETE /api/v2/firewall/aliases | params: [('limit', 'query', False), ('offset', 'query', False), ('query', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}}]}
+GET /api/v2/firewall/alias | params: [('id', 'query', True)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}]}
+POST /api/v2/firewall/alias | params: []
+   body: {"allOf": [{"$ref": "#/components/schemas/FirewallAlias"}, {"type": "object", "required": ["name", "type"]}]}
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}]}
+PATCH /api/v2/firewall/alias | params: []
+   body: {"allOf": [{"type": "object", "required": ["id"], "properties": {"id": {"type": "integer", "description": "The ID of the object or resource to interact with."}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}]}
+DELETE /api/v2/firewall/alias | params: [('id', 'query', True), ('apply', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallAlias"}]}}}]}
+GET /api/v2/firewall/rule | params: [('id', 'query', True)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}]}
+POST /api/v2/firewall/rule | params: []
+   body: {"allOf": [{"$ref": "#/components/schemas/FirewallRule"}, {"type": "object", "required": ["type", "interface", "ipprotocol", "source", "destination", "tracker"]}]}
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}]}
+PATCH /api/v2/firewall/rule | params: []
+   body: {"allOf": [{"type": "object", "required": ["id"], "properties": {"id": {"type": "integer", "description": "The ID of the object or resource to interact with."}}}, {"$ref": "#/components/schemas/FirewallRule"}]}
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}]}
+DELETE /api/v2/firewall/rule | params: [('id', 'query', True)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}]}
+GET /api/v2/system/packages | params: [('limit', 'query', False), ('offset', 'query', False), ('sort_by', 'query', False), ('sort_order', 'query', False), ('sort_flags', 'query', False), ('query', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/Package"}]}}}}]}
+DELETE /api/v2/system/packages | params: [('limit', 'query', False), ('offset', 'query', False), ('query', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/Package"}]}}}}]}
+GET /api/v2/status/interfaces | params: [('limit', 'query', False), ('offset', 'query', False), ('sort_by', 'query', False), ('sort_order', 'query', False), ('sort_flags', 'query', False), ('query', 'query', False)]
+   resp: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/InterfaceStats"}]}}}}]}

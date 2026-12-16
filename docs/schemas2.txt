@@ -1,0 +1,24 @@
+﻿python.exe : Traceback (most recent call last):
+строка:1 знак:331
++ ... fault-workspace\pfleet"; $env:PYTHONPATH = "$root\.deps"; & $py -c @"
++                                                               ~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "<string>", line 16, in <module>
+  File "<string>", line 7, in show
+KeyError: 'get'
+SCHEMAS: ACMEAccountKey, ACMEAccountKeyRegister, ACMECertificate, ACMECertificateAction, ACMECertificateDomain, ACMECertificateIssue, ACMECertificateRenew, ACMESettings, ARPTable, AuthLog, AuthServer, AuthenticationError, AvailableInterface, AvailablePackage, BINDAccessList, BINDAccessListEntry, BINDSettings, BINDSyncRemoteHost, BINDSyncSettings, BINDView, BINDZone, BINDZoneRecord, CARP, Certificate, CertificateAuthority, CertificateAuthorityGenerate, CertificateAuthorityRenew, CertificateGenerate, CertificatePKCS12Export, CertificateRenew, CertificateRevocationList, CertificateRevocationListRevokedCertificate, CertificateSigningRequest, CertificateSigningRequestSign, CommandPrompt, ConfigHistoryRevision, ConflictError, CronJob, DHCPLog, DHCPRelay, DHCPServer, DHCPServerAddressPool, DHCPServerApply, DHCPServerBackend, DHCPServerCustomOption, DHCPServerLease, DHCPServerStaticMapping, DNSForwarderApply, DNSForwarderHostOverride, DNSForwarderHostOverrideAlias, DNSResolverAccessList, DNSResolverAccessListNetwork, DNSResolverApply, DNSResolverDomainOverride, DNSResolverHostOverride, DNSResolverHostOverrideAlias, DNSResolverSettings, DefaultGateway, EmailNotificationSettings, Enum, FailedDependencyError, FirewallAdvancedSettings, FirewallAlias, FirewallApply, FirewallLog, FirewallRule, FirewallSchedule, FirewallScheduleTimeRange, FirewallState, FirewallStatesSize, ForbiddenError, FreeRADIUSClient, FreeRADIUSEAP, FreeRADIUSInterface, FreeRADIUSLDAP, FreeRADIUSMAC, FreeRADIUSUser, GraphQL, GraphQLResponse, HAProxyApply, HAProxyBackend, HAProxyBackendACL, HAProxyBackendAction, HAProxyBackendErrorFile, HAProxyBackendServer, HAProxyDNSResolver, HAProxyEmailMailer, HAProxyFile, HAProxyFrontend, HAProxyFrontendACL, HAProxyFrontendAction, HAProxyFrontendAddress, HAProxyFrontendCertificate, HAProxyFrontendErrorFile, HAProxySettings, HASync, IPsecApply, IPsecChildSAStatus, IPsecPhase1, IPsecPhase1Encryption, IPsecPhase2, IPsecPhase2Encryption, IPsecSAStatus, InterfaceApply, InterfaceBridge, InterfaceGRE, InterfaceGroup, InterfaceLAGG, InterfaceStats, InterfaceVLAN, LogSettings, MediaTypeError, MethodNotAllowedError, NTPSettings, NTPTimeServer, NetworkInterface, NotAcceptableError, NotFoundError, OneToOneNATMapping, OpenVPNClient, OpenVPNClientExport, OpenVPNClientExportConfig, OpenVPNClientSpecificOverride, OpenVPNClientStatus, OpenVPNLog, OpenVPNServer, OpenVPNServerConnectionStatus, OpenVPNServerRouteStatus, OpenVPNServerStatus, OutboundNATMapping, OutboundNATMode, Package, Ping, PortForward, RESTAPIAccessListEntry, RESTAPIJWT, RESTAPIKey, RESTAPILog, RESTAPISettings, RESTAPISettingsSync, RESTAPIVersion, RoutingApply, RoutingGateway, RoutingGatewayGroup, RoutingGatewayGroupPriority, RoutingGatewayStatus, SSH, ServerError, Service, ServiceUnavailableError, ServiceWatchdog, StaticRoute, Success, SystemConsole, SystemDNS, SystemHalt, SystemHostname, SystemLog, SystemReboot, SystemStatus, SystemTimezone, SystemTunable, SystemUpdate, SystemVersion, Table, TrafficShaper, TrafficShaperLimiter, TrafficShaperLimiterBandwidth, TrafficShaperLimiterQueue, TrafficShaperQueue, UnprocessableContentError, User, UserGroup, ValidationError, VirtualIP, VirtualIPApply, WakeOnLANSend, WebGUISettings, WireGuardApply, WireGuardPeer, WireGuardPeerAllowedIP, WireGuardPeerStatus, WireGuardSettings, WireGuardTunnel, WireGuardTunnelAddress, WireGuardTunnelStatus
+
+== GET /api/v2/status/system
+RESP: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SystemStatus"}}}]}
+
+== GET /api/v2/system/version
+RESP: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/SystemVersion"}}}]}
+
+== GET /api/v2/firewall/rules
+RESP: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"type": "array", "items": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}}]}
+
+== GET /api/v2/firewall/rule
+RESP: {"allOf": [{"$ref": "#/components/schemas/Success"}, {"type": "object", "properties": {"data": {"allOf": [{"type": "object", "properties": {"id": {"type": "integer"}}}, {"$ref": "#/components/schemas/FirewallRule"}]}}}]}
+

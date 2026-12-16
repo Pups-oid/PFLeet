@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings, loaded from environment variables / .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "Pfleet"
+    environment: str = "development"
+    log_level: str = "INFO"
+
+    # Database (SQLite by default, PostgreSQL supported via DATABASE_URL + asyncpg)
+    database_url: str = "sqlite+aiosqlite:///./data/pfleet.db"
+
+    # Security
+    # If empty/unset, the app generates an ephemeral random key at startup
+    # (tokens/encrypted data then do not survive a restart). Set SECRET_KEY in production.
+    secret_key: str | None = None
+    fernet_key: str | None = None
+    access_token_expire_minutes: int = 720
+    admin_username: str = "admin"
+    admin_password: str = "admin"
+    expose_api_docs: bool = True
+
+    # CORS (comma-separated origins)
+    cors_origins: str = "http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080"
+
+    # Scheduler / polling
+    scheduler_enabled: bool = True
+    poll_interval_seconds: int = 60
+    backup_interval_hours: int = 24
+    backup_retention: int = 30
+    metrics_retention_days: int = 7
+    pfsense_timeout_seconds: float = 15.0
+
+    # Demo mode: seed two nodes pointing to the bundled mock pfSense server
+    demo_mode: bool = False
+    mock_pfsense_url: str = "http://localhost:8100"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

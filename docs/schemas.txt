@@ -1,0 +1,46 @@
+﻿== paths with config/backup ==
+GET,DELETE /api/v2/diagnostics/config_history/revision
+GET,DELETE /api/v2/diagnostics/config_history/revisions
+GET,POST,PATCH,DELETE /api/v2/vpn/openvpn/client_export/config
+GET,PUT,DELETE /api/v2/vpn/openvpn/client_export/configs
+
+GET    /api/v2/status/system -> resp=[None, None] req=None
+GET    /api/v2/system/version -> resp=[None, None] req=None
+GET    /api/v2/status/interfaces -> resp=[None, None] req=None
+GET    /api/v2/firewall/rules -> resp=[None, None] req=None
+PUT    /api/v2/firewall/rules -> resp=[None, None] req=None
+DELETE /api/v2/firewall/rules -> resp=[None, None] req=None
+GET    /api/v2/firewall/rule -> resp=[None, None] req=None
+POST   /api/v2/firewall/rule -> resp=[None, None] req=[None, None]
+PATCH  /api/v2/firewall/rule -> resp=[None, None] req=[None, None]
+DELETE /api/v2/firewall/rule -> resp=[None, None] req=None
+GET    /api/v2/firewall/apply -> resp=[None, None] req=None
+POST   /api/v2/firewall/apply -> resp=[None, None] req=[None, None]
+GET    /api/v2/firewall/aliases -> resp=[None, None] req=None
+PUT    /api/v2/firewall/aliases -> resp=[None, None] req=None
+DELETE /api/v2/firewall/aliases -> resp=[None, None] req=None
+GET    /api/v2/firewall/alias -> resp=[None, None] req=None
+POST   /api/v2/firewall/alias -> resp=[None, None] req=[None, None]
+PATCH  /api/v2/firewall/alias -> resp=[None, None] req=[None, None]
+DELETE /api/v2/firewall/alias -> resp=[None, None] req=None
+POST   /api/v2/system/update -> resp=[None, None] req=[None, None]
+GET    /api/v2/system/packages -> resp=[None, None] req=None
+DELETE /api/v2/system/packages -> resp=[None, None] req=None
+GET    /api/v2/system/package -> resp=[None, None] req=None
+POST   /api/v2/system/package -> resp=[None, None] req=[None, None]
+DELETE /api/v2/system/package -> resp=[None, None] req=None
+GET    /api/v2/status/gateways -> resp=[None, None] req=None
+GET    /api/v2/status/ipsec/sas -> resp=[None, None] req=None
+GET    /api/v2/status/openvpn/servers -> resp=[None, None] req=None
+GET    /api/v2/status/openvpn/clients -> resp=[None, None] req=None
+GET    /api/v2/status/wireguard/tunnels -> resp=[None, None] req=None
+GET    /api/v2/status/wireguard/peers -> resp=[None, None] req=None
+GET    /api/v2/status/services -> resp=[None, None] req=None
+GET    /api/v2/status/carp -> resp=[None, None] req=None
+PATCH  /api/v2/status/carp -> resp=[None, None] req=[None, None]
+GET    /api/v2/diagnostics/config_history/revisions -> resp=[None, None] req=None
+DELETE /api/v2/diagnostics/config_history/revisions -> resp=[None, None] req=None
+GET    /api/v2/diagnostics/config_history/revision -> resp=[None, None] req=None
+DELETE /api/v2/diagnostics/config_history/revision -> resp=[None, None] req=None
+GET    /api/v2/status/logs/firewall -> resp=[None, None] req=None
+POST   /api/v2/diagnostics/command_prompt -> resp=[None, None] req=[None, None]

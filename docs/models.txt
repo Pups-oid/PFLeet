@@ -1,0 +1,247 @@
+﻿== SystemStatus
+  platform: string | The verbose name of this system's platform.
+  serial: string | The system's unique serial number/ID.
+  netgate_id: string | The unique ID issued for this pfSense instance by Netgate.
+  uptime: string | The amount of time this system has been up since the last reboot.
+  bios_vendor: string | The name of the BIOS vendor.
+  bios_version: string | The BIOS version installed on this system.
+  bios_date: string | The build date of the BIOS version.
+  kernel_pti: boolean | Indicates whether kernel PTI is enabled or not.
+  mds_mitigation: string | Indicates whether MDS mitigation is enabled or not.
+  temp_c: number | The current system temperature in celsius.
+  temp_f: number | The current system temperature in fahrenheit.
+  cpu_model: string | The model of CPU installed in this system and other CPU info.
+  cpu_load_avg: array | The CPU load averages. The first value represents the load average for the last minute, the second value repre
+  cpu_count: integer | The total number of CPUs cores available on this system.
+  cpu_usage: number | The current CPU usage as a whole percentage. Note: This is an approximate usage based on the last minute load 
+  mbuf_usage: number | The current MBUF usage as a whole percentage.
+  mem_usage: number | The current memory usage as a whole percentage.
+  swap_usage: number | The current swap usage as a whole percentage.
+  disk_usage: number | The current disk usage as a whole percentage.
+
+== SystemVersion
+  version: string | The official pfSense version release name. (e.g. X.X.X-RELEASE)
+  base: string | The base pfSense version. For pfSense CE, this will be the major and minor version but not the patch. For pfSe
+  patch: string | The pfSense build's patch version.
+  buildtime: string | The datetime string of when the pfSense version was initially built.
+
+== InterfaceStats
+  name: string | The name of the interface.
+  descr: string | The description of the interface.
+  hwif: string | The hardware interface name of the interface.
+  macaddr: string | The MAC address of the interface.
+  mtu: string | The MTU of the interface.
+  enable: boolean | Whether the interface is enabled.
+  status: string | The status of the interface.
+  ipaddr: string | The IPv4 address of the interface.
+  subnet: string | The IPv4 subnet of the interface.
+  linklocal: string | The IPv6 link-local address of the interface.
+  ipaddrv6: string | The IPv6 address of the interface.
+  subnetv6: string | The IPv6 subnet of the interface.
+  inerrs: integer | The number of inbound errors on the interface.
+  outerrs: integer | The number of outbound errors on the interface.
+  collisions: integer | The number of collisions on the interface.
+  inbytes: integer | The number of inbound bytes on the interface.
+  inbytespass: integer | The number of inbound bytes passed on the interface.
+  outbytes: integer | The number of outbound bytes on the interface.
+  outbytespass: integer | The number of outbound bytes passed on the interface.
+  inpkts: integer | The number of inbound packets on the interface.
+  inpktspass: integer | The number of inbound packets passed on the interface.
+  outpkts: integer | The number of outbound packets on the interface.
+  outpktspass: integer | The number of outbound packets passed on the interface.
+  dhcplink: string | The DHCP link status of the interface.
+  media: string | The speed/duplex of the interface.
+  gateway: string | The IPv4 gateway of the interface.
+  gatewayv6: string | The IPv6 gateway of the interface.
+
+== FirewallRule
+  type: string | The action to take against traffic that matches this rule.
+  interface: array | The interface where packets must originate to match this rule.
+  ipprotocol: string | The IP version(s) this rule applies to.
+  protocol: string | The IP/transport protocol this rule should match.
+  icmptype: array | Th ICMP subtypes this rule applies to. This field is only applicable when `ipprotocol` is `inet` and `protocol
+  source: string | The source address this rule applies to. Valid value options are: an existing interface, an IP address, a subn
+  source_port: string | The source port this rule applies to. Set to `null` to allow any source port. Valid options are: a TCP/UDP por
+  destination: string | The destination address this rule applies to. Valid value options are: an existing interface, an IP address, a
+  destination_port: string | The destination port this rule applies to. Set to `null` to allow any destination port. Valid options are: a T
+  descr: string | A description detailing the purpose or justification of this firewall rule.
+  disabled: boolean | Enable or disable this firewall rule.
+  log: boolean | Enable or disable logging of traffic that matches this rule.
+  dscp: string | The DSCP value this firewall rule should match.
+  tag: string | A packet matching this rule can be marked and this mark used to match on other NAT/filter rules. It is called
+  statetype: string | The state mechanism to use for this firewall rule.
+  tcp_flags_any: boolean | Allow any TCP flags.
+  tcp_flags_out_of: array | The TCP flags that can be set for this rule to match.This field is only available when the following condition
+  tcp_flags_set: array | The TCP flags that must be set for this rule to match.This field is only available when the following conditio
+  gateway: string | The gateway traffic matching this rule will be routed to. Set to `null` to use default.
+  sched: string | The name of an existing firewall schedule to assign to this firewall rule.
+  dnpipe: string | The name of the traffic shaper limiter pipe or queue to use for incoming traffic.
+  pdnpipe: string | The name of the traffic shaper limiter pipe or queue to use for outgoing traffic.
+  defaultqueue: string | The name of the traffic shaper queue to assume as the default queue for traffic matching this rule.
+  ackqueue: string | The name of the traffic shaper queue to assume as the ACK queue for ACK traffic matching this rule.
+  floating: boolean | Mark this rule as a floating firewall rule.
+  quick: boolean | Apply this action to traffic that matches this rule immediately. This field only applies to floating firewall 
+  direction: string | The direction of traffic this firewall rule applies to. This field only applies to floating firewall rules.Thi
+  tracker: integer | The internal tracking ID for this firewall rule. Defaults to the current Unix timestamp for single-rule creati
+  associated_rule_id: string | The internal rule ID for the NAT rule associated with this rule.
+  created_time: integer | The unix timestamp of when this firewall rule was original created.
+  created_by: string | The username and IP of the user who originally created this firewall rule.
+  updated_time: integer | The unix timestamp of when this firewall rule was original created.
+  updated_by: string | The username and IP of the user who last updated this firewall rule.
+
+== FirewallAlias
+  name: string | Sets the name for the alias. This name must be unique from all other aliases.
+  type: string | Sets the type of alias this object will be. This directly impacts what values can be                 specified
+  descr: string | Sets a description to help specify the purpose or contents of the alias.
+  address: array | Sets the host, network or port entries for the alias. When `type` is set to `host`, each                 entry
+  detail: array | Sets descriptions for each alias `address`. Values must match the order of the `address`                  valu
+
+== IPsecSAStatus
+  con_id: string | The connection ID of the tunnel.
+  uniqueid: integer | The unique ID of the tunnel.
+  version: integer | The IKE version used by the tunnel.
+  state: string | The current state of the tunnel.
+  local_host: string | The local host for the tunnel.
+  local_port: string | The local port for the tunnel. Valid options are: a TCP/UDP port number
+  local_id: string | The local ID for the tunnel.
+  remote_host: string | The remote host for the tunnel.
+  remote_port: string | The remote port for the tunnel. Valid options are: a TCP/UDP port number
+  remote_id: string | The remote ID for the tunnel.
+  initiator_spi: string | The initiator SPI for the tunnel.
+  responder_spi: string | The responder SPI for the tunnel.
+  nat_remote: boolean | Whether the remote host is behind NAT.
+  nat_any: boolean | Whether the remote host is behind any NAT.
+  encr_alg: string | The encryption algorithm used by the tunnel.
+  encr_keysize: integer | The encryption key size used by the tunnel.
+  integ_alg: string | The integrity algorithm used by the tunnel.
+  prf_alg: string | The pseudo-random function algorithm used by the tunnel.
+  dh_group: string | The Diffie-Hellman group used by the tunnel.
+  established: integer | The amount of time the tunnel has been established.
+  rekey_time: integer | The amount of time until the tunnel rekeys.
+  child_sas: array | The child SAs of the tunnel.
+
+== IPsecChildSAStatus
+  name: string | The name of the connection ID for the child SA.
+  uniqueid: integer | The unique ID of the child SA.
+  reqid: integer | The request ID of the child SA.
+  state: string | The current state of the child SA.
+  mode: string | The mode of the child SA.
+  protocol: string | The protocol of the child SA.
+  encap: boolean | Whether encapsulation is used for the child SA.
+  spi_in: string | The incoming SPI of the child SA.
+  spi_out: string | The outgoing SPI of the child SA.
+  encr_alg: string | The encryption algorithm used by the child SA.
+  encr_keysize: integer | The encryption key size used by the child SA.
+  integ_alg: string | The integrity algorithm used by the child SA.
+  dh_group: string | The Diffie-Hellman group used by the child SA.
+  bytes_in: integer | The number of bytes received by the child SA.
+  bytes_out: integer | The number of bytes sent by the child SA.
+  packets_in: integer | The number of packets received by the child SA.
+  packets_out: integer | The number of packets sent by the child SA.
+  use_in: integer | The number of times the child SA has been used to receive data.
+  use_out: integer | The number of times the child SA has been used to send data.
+  rekey_time: integer | The time at which the child SA will be rekeyed.
+  life_time: integer | The time at which the child SA will expire.
+  install_time: integer | The time at which the child SA was installed.
+  local_ts: array | The local traffic selector of the child SA.
+  remote_ts: array | The remote traffic selector of the child SA.
+
+== OpenVPNServerStatus
+  name: string | The name of the OpenVPN server.
+  mode: string | The mode of the OpenVPN server.
+  port: string | The port number of the OpenVPN server. Valid options are: a TCP/UDP port number
+  vpnid: integer | The VPN ID of the OpenVPN server this status corresponds to.
+  mgmt: string | The management interface of the OpenVPN server.
+  conns: array | The current connections to the OpenVPN server.
+  routes: array | The current routes of the OpenVPN server.
+
+== OpenVPNClientStatus
+  name: string | The name of the OpenVPN client.
+  port: string | The port number of the OpenVPN client. Valid options are: a TCP/UDP port number
+  vpnid: integer | The VPN ID of the OpenVPN client this status corresponds to.
+  mgmt: string | The management interface of the OpenVPN client.
+  status: string | The current status of the OpenVPN client.
+  state: string | The current state of the OpenVPN client.
+  state_detail: string | The details for the current state of the OpenVPN client.
+  connect_time: string | The connection time of the OpenVPN client.
+  virtual_addr: string | The virtual address of the OpenVPN client.
+  virtual_addr6: string | The virtual address 6 of the OpenVPN client.
+  remote_host: string | The remote host of the OpenVPN client.
+  remote_port: string | The remote port of the OpenVPN client. Valid options are: a TCP/UDP port number
+  local_host: string | The local host of the OpenVPN client.
+  local_port: string | The local port of the OpenVPN client. Valid options are: a TCP/UDP port number
+
+== WireGuardTunnelStatus
+  name: string | The WireGuard tunnel interface name (e.g. wg0).
+  status: string | The current operational status of the tunnel interface.
+  public_key: string | The public key of this tunnel.
+  listen_port: string | The UDP port this tunnel is listening on.
+  mtu: integer | The MTU of the tunnel interface.
+  transfer_rx: integer | The total number of bytes received on the tunnel interface.
+  transfer_tx: integer | The total number of bytes transmitted on the tunnel interface.
+  inpkts: integer | The total number of inbound packets observed on the tunnel interface.
+  outpkts: integer | The total number of outbound packets observed on the tunnel interface.
+  descr: string | The description of this tunnel as stored in the pfSense configuration.
+  peers: array | The live status of each peer associated with this WireGuard tunnel.
+
+== WireGuardPeerStatus
+  tunnel_device: string | The tunnel device this peer is associated with.
+  public_key: string | The public key of the peer.
+  preshared_key: string | The preshared key negotiated with this peer, if any.
+  endpoint: string | The remote endpoint (IP:port) the peer is connected from.
+  allowed_ips: array | The comma-separated list of IP prefixes that are routed to this peer.
+  latest_handshake: integer | The Unix timestamp of the most recent handshake with this peer.
+  transfer_rx: integer | The total number of bytes received from this peer.
+  transfer_tx: integer | The total number of bytes sent to this peer.
+  persistent_keepalive: string | The persistent keepalive interval for this peer, or "off" if disabled.
+  descr: string | The description of this peer as stored in the pfSense configuration.
+
+== Package
+  name: string | The name of the pfSense package.
+  shortname: string | The package's shortname.
+  descr: string | The package's description.
+  installed_version: string | The version of the package currently installed.
+  latest_version: string | The latest version available for this package.
+  update_available: boolean | Indicates whether the installed package has an update available.
+
+== AvailablePackage
+  name: string | The name of the pfSense package.
+  shortname: string | The package's shortname.
+  descr: string | The package's description.
+  version: string | The latest version available for this package.
+  installed: boolean | Indicates whether the package is currently installed or not.
+  deps: array | Dependencies for this package that are also installed when this package is installed.
+
+== SystemUpdate
+
+== RoutingGatewayStatus
+  name: string | The name of the gateway this status corresponds to.
+  srcip: string | The current source IP being used to send monitoring probes to this gateway.
+  monitorip: string | The current IP being monitored for this gateway.
+  delay: number | The current latency (in milliseconds) for this gateway.
+  stddev: number | The standard deviation in latency (in milliseconds) for this gateway.
+  loss: number | The current amount of packet loss (in percentage) for this gateway. This uses a whole percentage (0.0-100.0).
+  status: string | The current status of this gateway. Typically, this will indicate if the gateway is consider online or offline
+  substatus: string | The current sub-status of this gateway. Typically, this provide details into problems this gateway is seeing s
+
+== ConfigHistoryRevision
+  time: integer | The time the configuration change was made.
+  description: string | The description of the configuration change.
+  version: string | The configuration version associated with this change.
+  filesize: integer | The file size (in bytes) of the configuration file associated with this change.
+
+== CARP
+  enable: boolean | Enables or disables CARP on this system.
+  maintenance_mode: boolean | Enables or disables CARP maintenance mode on this system.
+
+== Service
+  name: string | The internal name of the service.
+  action: string | The action to perform against this service.
+  description: string | The full descriptive name of the service.
+  enabled: boolean | Indicates if the service is enabled.
+  status: boolean | Indicates if the service is actively running.
+
+== FirewallApply
+  applied: boolean | Displays `true` when all firewall changes are applied and there are no pending changes left.Displays `false` w
+  pending_subsystems: array | Displays the specific firewall subsystems that have pending changes.
+

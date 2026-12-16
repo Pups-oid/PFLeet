@@ -1,0 +1,83 @@
+﻿GET    /api/v2/status/system :: <h3>Description:</h3>Reads current System Status.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model*
+GET    /api/v2/system/version :: <h3>Description:</h3>Reads current System Version.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model
+GET    /api/v2/status/interfaces :: <h3>Description:</h3>Reads all existing Interface Statses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/firewall/rules :: <h3>Description:</h3>Reads all existing Firewall Rules.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated mo
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+PUT    /api/v2/firewall/rules :: <h3>Description:</h3>Replaces all existing Firewall Rules.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+DELETE /api/v2/firewall/rules :: <h3>Description:</h3>Deletes multiple existing Firewall Rules using a query.<br><br>WARNING: This will delete all object
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/firewall/rule :: <h3>Description:</h3>Reads an existing Firewall Rule.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated mo
+        params: [('id', 'query', True, None)]
+POST   /api/v2/firewall/rule :: <h3>Description:</h3>Creates a new Firewall Rule.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model*
+PATCH  /api/v2/firewall/rule :: <h3>Description:</h3>Updates an existing Firewall Rule.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated 
+DELETE /api/v2/firewall/rule :: <h3>Description:</h3>Deletes an existing Firewall Rule.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated 
+        params: [('id', 'query', True, None)]
+GET    /api/v2/firewall/apply :: <h3>Description:</h3>Read pending firewall change status.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associate
+POST   /api/v2/firewall/apply :: <h3>Description:</h3>Apply pending firewall changes.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated mod
+GET    /api/v2/firewall/aliases :: <h3>Description:</h3>Reads all existing Firewall Aliases.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated 
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+PUT    /api/v2/firewall/aliases :: <h3>Description:</h3>Replaces all existing Firewall Aliases.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associat
+DELETE /api/v2/firewall/aliases :: <h3>Description:</h3>Deletes multiple existing Firewall Aliases using a query.<br><br>WARNING: This will delete all obje
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/firewall/alias :: <h3>Description:</h3>Reads an existing Firewall Alias.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated m
+        params: [('id', 'query', True, None)]
+POST   /api/v2/firewall/alias :: <h3>Description:</h3>Creates a new Firewall Alias.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model
+PATCH  /api/v2/firewall/alias :: <h3>Description:</h3>Updates an existing Firewall Alias.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated
+DELETE /api/v2/firewall/alias :: <h3>Description:</h3>Deletes an existing Firewall Alias.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated
+        params: [('id', 'query', True, None), ('apply', 'query', False, 'boolean')]
+GET    /api/v2/diagnostics/config_history/revisions :: <h3>Description:</h3>Reads all existing Configuration History Entries.<br><h3>Details:</h3>**Endpoint type**: Plural<br>
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+DELETE /api/v2/diagnostics/config_history/revisions :: <h3>Description:</h3>Deletes multiple existing Configuration History Entries using a query.<br><br>WARNING: This will de
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/diagnostics/config_history/revision :: <h3>Description:</h3>Reads an existing Configuration History Entry.<br><h3>Details:</h3>**Endpoint type**: Singular<br>*
+        params: [('id', 'query', True, None)]
+DELETE /api/v2/diagnostics/config_history/revision :: <h3>Description:</h3>Deletes a configuration revision along with it's associated backup file.<br><h3>Details:</h3>**Endp
+        params: [('id', 'query', True, None)]
+POST   /api/v2/system/update :: <h3>Description:</h3>Initiates a pfSense update process.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated
+GET    /api/v2/system/packages :: <h3>Description:</h3>Reads all installed Packages.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated model**
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+DELETE /api/v2/system/packages :: <h3>Description:</h3>Deletes multiple existing Packages using a query.<br><br>WARNING: This will delete all objects that
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/system/package :: <h3>Description:</h3>Reads an installed Package.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model**
+        params: [('id', 'query', True, None)]
+POST   /api/v2/system/package :: <h3>Description:</h3>Installs a new Package.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model**: Pa
+DELETE /api/v2/system/package :: <h3>Description:</h3>Deletes an existing Package.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model*
+        params: [('id', 'query', True, None)]
+GET    /api/v2/system/package/available :: <h3>Description:</h3>Reads all existing Available Packages.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associate
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/gateways :: <h3>Description:</h3>Reads all existing Routing Gateway Statuses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Ass
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/ipsec/sas :: <h3>Description:</h3>Reads all existing IPsec SA Statuses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/openvpn/servers :: <h3>Description:</h3>Reads all existing OpenVPN Server Statuses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Asso
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/openvpn/clients :: <h3>Description:</h3>Reads all existing OpenVPN Client Statuses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Asso
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/wireguard/tunnels :: <h3>Description:</h3>Reads all existing WireGuard Tunnel Statuses.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**As
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/wireguard/peers :: <h3>Description:</h3>Reads all existing WireGuard Tunnel Status Peers.<br><h3>Details:</h3>**Endpoint type**: Plural<br>
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/vpn/ipsec/phase1s :: <h3>Description:</h3>Reads all existing IPsec Phase 1s.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated mo
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+PUT    /api/v2/vpn/ipsec/phase1s :: <h3>Description:</h3>Replaces all existing IPsec Phase 1s.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+DELETE /api/v2/vpn/ipsec/phase1s :: <h3>Description:</h3>Deletes multiple existing IPsec Phase 1s using a query.<br><br>WARNING: This will delete all object
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/vpn/ipsec/phase2s :: <h3>Description:</h3>Reads all existing IPsec Phase 2s.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated mo
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+PUT    /api/v2/vpn/ipsec/phase2s :: <h3>Description:</h3>Replaces all existing IPsec Phase 2s.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+DELETE /api/v2/vpn/ipsec/phase2s :: <h3>Description:</h3>Deletes multiple existing IPsec Phase 2s using a query.<br><br>WARNING: This will delete all object
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/vpn/openvpn/servers :: <h3>Description:</h3>Reads all existing OpenVPN Servers.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated m
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+DELETE /api/v2/vpn/openvpn/servers :: <h3>Description:</h3>Deletes multiple existing OpenVPN Servers using a query.<br><br>WARNING: This will delete all objec
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/vpn/wireguard/tunnels :: <h3>Description:</h3>Reads all existing WireGuard Tunnels.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+PUT    /api/v2/vpn/wireguard/tunnels :: <h3>Description:</h3>Replaces all existing WireGuard Tunnels.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associa
+DELETE /api/v2/vpn/wireguard/tunnels :: <h3>Description:</h3>Deletes multiple existing WireGuard Tunnels using a query.<br><br>WARNING: This will delete all obj
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/services :: <h3>Description:</h3>Reads all existing Services.<br><h3>Details:</h3>**Endpoint type**: Plural<br>**Associated model**:
+        params: [('limit', 'query', False, 'integer'), ('offset', 'query', False, 'integer'), ('sort_by', 'query', False, 'array'), ('sort_order', 'query', False, 'string'), ('sort_flags', 'query', False, 'string'), ('query', 'query', False, 'object')]
+GET    /api/v2/status/carp :: <h3>Description:</h3>Reads current CARP.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model**: CARP<b
+PATCH  /api/v2/status/carp :: <h3>Description:</h3>Updates current CARP.<br><h3>Details:</h3>**Endpoint type**: Singular<br>**Associated model**: CARP

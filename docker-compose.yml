@@ -1,0 +1,63 @@
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-}
+      FERNET_KEY: ${FERNET_KEY:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-720}
+      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////data/pfleet.db}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      MOCK_PFSENSE_URL: ${MOCK_PFSENSE_URL:-http://mock-pfsense:8100}
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-60}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-30}
+      METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-7}
+      PFSENSE_TIMEOUT_SECONDS: ${PFSENSE_TIMEOUT_SECONDS:-15}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost}
+      EXPOSE_API_DOCS: ${EXPOSE_API_DOCS:-true}
+    volumes:
+      - pfleet-data:/data
+    expose:
+      - "8000"
+    depends_on:
+      mock-pfsense:
+        condition: service_healthy
+
+  mock-pfsense:
+    build: ./backend
+    restart: unless-stopped
+    command: ["uvicorn", "app.mock_pfsense:app", "--host", "0.0.0.0", "--port", "8100"]
+    expose:
+      - "8100"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      PFLEET_SITE_ADDRESS: ${PFLEET_SITE_ADDRESS:-localhost}
+      PFLEET_BACKEND: backend:8000
+    ports:
+      - "${PFLEET_HTTPS_PORT:-443}:443"
+      - "${PFLEET_HTTP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pfleet-data:

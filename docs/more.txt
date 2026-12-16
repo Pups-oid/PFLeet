@@ -1,0 +1,24 @@
+﻿SystemUpdate schema: {"type": "object", "properties": {}}
+
+== POST /api/v2/system/update
+summary: 
+desc:  Description: Initiates a pfSense update process.  Details: **Endpoint type**: Singular **Associated model**: SystemUpdate **Parent model**: None **Requires authentication**: Yes **Supported authentication modes:** [ BasicAuth, JWTAuth, KeyAuth ] **Allowed privileges**: [ page-all, api-v2-system-update-post ] **Required packages**: [ None ] **Applies immediately**: Not Applicable **Utilizes cache**: None
+request: {"content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/SystemUpdate"}, {"type": "object"}]}}, "application/x-www-form-urlencoded": {"schema": {"allOf": [{"$ref": "#/components/schemas/SystemUpdate"}, {"type": "object"}]}}}}
+
+== POST /api/v2/diagnostics/command_prompt
+summary: 
+desc:  Description: Executes a shell command.  Details: **Endpoint type**: Singular **Associated model**: CommandPrompt **Parent model**: None **Requires authentication**: Yes **Supported authentication modes:** [ BasicAuth, JWTAuth, KeyAuth ] **Allowed privileges**: [ page-all, api-v2-diagnostics-command-prompt-post ] **Required packages**: [ None ] **Applies immediately**: Not Applicable **Utilizes cache**: None
+request: {"content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/CommandPrompt"}, {"type": "object", "required": ["command"]}]}}, "application/x-www-form-urlencoded": {"schema": {"allOf": [{"$ref": "#/components/schemas/CommandPrompt"}, {"type": "object", "required": ["command"]}]}}}}
+
+== GET /api/v2/diagnostics/config_history/revision
+summary: 
+desc:  Description: Reads an existing Configuration History Entry.  Details: **Endpoint type**: Singular **Associated model**: ConfigHistoryRevision **Parent model**: None **Requires authentication**: Yes **Supported authentication modes:** [ BasicAuth, JWTAuth, KeyAuth ] **Allowed privileges**: [ page-all, api-v2-diagnostics-config-history-revision-get ] **Required packages**: [ None ] **Applies immediately**: Not Applicable **Utilizes cache**: None
+
+== GET /api/v2/system/version
+summary: 
+desc:  Description: Reads current System Version.  Details: **Endpoint type**: Singular **Associated model**: SystemVersion **Parent model**: None **Requires authentication**: Yes **Supported authentication modes:** [ BasicAuth, JWTAuth, KeyAuth ] **Allowed privileges**: [ page-all, api-v2-system-version-get ] **Required packages**: [ None ] **Applies immediately**: Not Applicable **Utilizes cache**: None
+
+== GET /api/v2/system/packages
+summary: 
+desc:  Description: Reads all installed Packages.  Details: **Endpoint type**: Plural **Associated model**: Package **Parent model**: None **Requires authentication**: Yes **Supported authentication modes:** [ BasicAuth, JWTAuth, KeyAuth ] **Allowed privileges**: [ page-all, api-v2-system-packages-get ] **Required packages**: [ None ] **Applies immediately**: Not Applicable **Utilizes cache**: None
+
