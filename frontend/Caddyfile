@@ -1,3 +1,11 @@
+{
+	# Clients accessing the site by IP address do not send SNI; use the configured
+	# site address as the default ServerName so Caddy can select its certificate.
+	default_sni {$PFLEET_SITE_ADDRESS:localhost}
+	# Inside a container there is no system trust store to modify.
+	skip_install_trust
+}
+
 {$PFLEET_SITE_ADDRESS:localhost} {
 	encode zstd gzip
 
