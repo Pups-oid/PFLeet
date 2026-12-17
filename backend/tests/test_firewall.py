@@ -31,8 +31,10 @@ async def test_rules_crud_with_manual_apply(
     assert created.status_code == 200, created.text
     rule = created.json()["rule"]
     assert rule["descr"] == "Test rule"
-    # manual apply: changes stay pending until apply is called
-    assert rule["id"] == 6
+    # allow rules are placed at the top of the ruleset
+    assert rule["id"] == 0
+    rules = (await client.get(f"{url}/rules", headers=admin_headers)).json()["rules"]
+    assert rules[0]["descr"] == "Test rule"
     apply_status = (
         await client.get(f"{url}/apply", headers=admin_headers)
     ).json()

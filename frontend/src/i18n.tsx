@@ -371,6 +371,10 @@ const dict: Record<string, { ru: string; en: string }> = {
     ru: "Подсказка: начните вводить имя алиаса (2–3 символа) или раскройте список — доступные алиасы узла.",
     en: "Hint: start typing an alias name (2–3 chars) or open the list to pick an alias available on the node.",
   },
+  passRuleTopHint: {
+    ru: "Разрешающие правила (pass) при создании автоматически помещаются в начало списка правил.",
+    en: "Allow rules (pass) are automatically placed at the top of the ruleset on creation.",
+  },
   networkPage: { ru: "Сеть (VLAN / маршруты)", en: "Network (VLAN / routes)" },
   vlans: { ru: "VLAN", en: "VLANs" },
   routes: { ru: "Маршруты", en: "Routes" },

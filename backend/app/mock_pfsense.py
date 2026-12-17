@@ -972,6 +972,7 @@ async def get_rule(id: int = Query(...), state: dict[str, Any] = Depends(get_sta
 @app.post("/api/v2/firewall/rule")
 async def create_rule(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
     body = await _read_json(request)
+    placement = body.pop("placement", None)
     for field in ("type", "interface", "ipprotocol", "source", "destination"):
         if field not in body or body[field] in (None, "", []):
             raise HTTPException(status_code=422, detail=f"Missing required field: {field}")
@@ -996,9 +997,16 @@ async def create_rule(request: Request, state: dict[str, Any] = Depends(get_stat
     for extra in ("statetype", "gateway", "sched", "dscp", "tag", "quick", "icmptype", "tcp_flags_any", "tcp_flags_set", "tcp_flags_out_of"):
         if extra in body:
             rule[extra] = body[extra]
-    state["rules"].append(rule)
+    if placement is None:
+        position = len(state["rules"])
+    else:
+        try:
+            position = max(0, min(int(placement), len(state["rules"])))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Invalid placement")
+    state["rules"].insert(position, rule)
     state["applied"] = False
-    return _ok(_rule_out(len(state["rules"]) - 1, rule))
+    return _ok(_rule_out(position, rule))
 
 
 @app.patch("/api/v2/firewall/rule")
@@ -1010,6 +1018,7 @@ async def patch_rule(request: Request, state: dict[str, Any] = Depends(get_state
     if rule_id < 0 or rule_id >= len(state["rules"]):
         raise HTTPException(status_code=404, detail=f"Firewall rule {rule_id} not found")
     rule = state["rules"][rule_id]
+    placement = body.pop("placement", None)
     for key, value in body.items():
         if key in RULE_READ_ONLY:
             continue
@@ -1018,8 +1027,17 @@ async def patch_rule(request: Request, state: dict[str, Any] = Depends(get_state
         rule[key] = value
     rule["updated_time"] = int(time.time())
     rule["updated_by"] = "admin@10.10.0.5"
+    new_position = rule_id
+    if placement is not None:
+        try:
+            new_position = max(0, min(int(placement), len(state["rules"]) - 1))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Invalid placement")
+        if new_position != rule_id:
+            state["rules"].pop(rule_id)
+            state["rules"].insert(new_position, rule)
     state["applied"] = False
-    return _ok(_rule_out(rule_id, rule))
+    return _ok(_rule_out(new_position, rule))
 
 
 @app.delete("/api/v2/firewall/rule")

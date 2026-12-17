@@ -255,7 +255,11 @@ class PfSenseClient:
         return await self._get("/firewall/rules") or []
 
     async def create_rule(self, data: dict[str, Any]) -> dict[str, Any]:
-        return await self._post("/firewall/rule", data) or {}
+        payload = dict(data)
+        # Allow rules are inserted at the very top of the ruleset by default.
+        if payload.get("type") == "pass" and "placement" not in payload:
+            payload["placement"] = 0
+        return await self._post("/firewall/rule", payload) or {}
 
     async def update_rule(self, rule_id: int, data: dict[str, Any]) -> dict[str, Any]:
         payload = dict(data)

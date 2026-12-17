@@ -396,6 +396,7 @@ function CentralRuleModal({
         </label>
         <div className="field full">
           <div className="hint">{t("aliasAutocompleteHint")}</div>
+          <div className="hint">{t("passRuleTopHint")}</div>
         </div>
       </div>
     </Modal>
