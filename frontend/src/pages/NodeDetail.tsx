@@ -642,8 +642,11 @@ function UpdatesTab({ nodeId, role }: { nodeId: number; role: Role }) {
               disabled={busy}
               onClick={() =>
                 confirm(t("systemUpdateConfirm"), () =>
-                  run(() => Api.systemUpdate(nodeId), t("saved"))
-                )
+                  run(() => Api.systemUpdate(nodeId), t("saved")), {
+                  title: t("runSystemUpdate"),
+                  confirmLabel: t("confirm"),
+                  danger: true,
+                })
               }
             >
               {t("runSystemUpdate")}

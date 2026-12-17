@@ -108,9 +108,23 @@ export function useConfirm() {
     title?: string;
     message: string;
     onConfirm: () => void;
+    confirmLabel: string;
+    danger: boolean;
   } | null>(null);
-  const confirm = (message: string, onConfirm: () => void, title?: string) =>
-    setState({ title, message, onConfirm });
+  const confirm = (
+    message: string,
+    onConfirm: () => void,
+    options?: string | { title?: string; confirmLabel?: string; danger?: boolean }
+  ) => {
+    const opts = typeof options === "string" ? { title: options } : options || {};
+    setState({
+      title: opts.title,
+      message,
+      onConfirm,
+      confirmLabel: opts.confirmLabel || t("yesDelete"),
+      danger: opts.danger !== undefined ? opts.danger : true,
+    });
+  };
   const element = state ? (
     <Modal
       title={state.title || t("confirmTitle")}
@@ -121,14 +135,14 @@ export function useConfirm() {
             {t("cancel")}
           </button>
           <button
-            className="btn btn-danger"
+            className={`btn ${state.danger ? "btn-danger" : "btn-primary"}`}
             onClick={() => {
               const action = state.onConfirm;
               setState(null);
               action();
             }}
           >
-            {t("yesDelete")}
+            {state.confirmLabel}
           </button>
         </>
       }

@@ -828,7 +828,11 @@ export function CentralPage({ role }: { role: Role }) {
                   <button
                     className="btn btn-sm"
                     onClick={() =>
-                      confirm(t("centralApplyConfirm"), () => applyAll(), t("apply"))
+                      confirm(t("centralApplyConfirm"), () => applyAll(), {
+                        title: t("apply"),
+                        confirmLabel: t("apply"),
+                        danger: false,
+                      })
                     }
                   >
                     {t("apply")}
