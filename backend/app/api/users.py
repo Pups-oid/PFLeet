@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -70,7 +71,7 @@ async def create_user(
     user = User(
         username=payload.username,
         email=payload.email,
-        password_hash=hash_password(payload.password),
+        password_hash=await asyncio.to_thread(hash_password, payload.password),
         role=payload.role,
         is_active=payload.is_active,
     )
@@ -120,7 +121,7 @@ async def update_user(
     if "email" in data:
         user.email = data["email"]
     if data.get("password"):
-        user.password_hash = hash_password(data["password"])
+        user.password_hash = await asyncio.to_thread(hash_password, data["password"])
     await db.commit()
     await log_audit(
         db,

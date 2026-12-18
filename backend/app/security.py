@@ -11,6 +11,8 @@ import jwt
 from cryptography.fernet import Fernet, InvalidToken
 
 PBKDF2_ITERATIONS = 310_000
+PBKDF2_MIN_ITERATIONS = 1_000
+PBKDF2_MAX_ITERATIONS = 10_000_000
 ALGORITHM = "HS256"
 
 
@@ -29,18 +31,35 @@ def verify_password(password: str, stored: str) -> bool:
         return False
     if scheme != "pbkdf2_sha256":
         return False
-    digest = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iterations)
-    )
+    try:
+        rounds = int(iterations)
+    except (TypeError, ValueError):
+        return False
+    if rounds < PBKDF2_MIN_ITERATIONS or rounds > PBKDF2_MAX_ITERATIONS:
+        return False
+    try:
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), rounds
+        )
+    except (ValueError, OverflowError):
+        return False
     return hmac.compare_digest(digest.hex(), expected)
 
 
-def create_access_token(user_id: int, username: str, role: str, settings: Any) -> str:
+def password_version(password_hash: str) -> str:
+    """Short fingerprint of the password hash; changing a password revokes tokens."""
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:24]
+
+
+def create_access_token(
+    user_id: int, username: str, role: str, password_hash: str, settings: Any
+) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "username": username,
         "role": role,
+        "pv": password_version(password_hash),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.access_token_expire_minutes)).timestamp()),
     }

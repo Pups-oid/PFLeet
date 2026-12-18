@@ -4,6 +4,23 @@ import { useI18n } from "../i18n";
 import type { AliasInfo, PortForwardInfo, Role, RuleInfo, RuleStatRow } from "../types";
 import { Banner, Modal, fmtBytes, useAsync, useConfirm } from "../ui";
 
+export const PROTOCOL_OPTIONS = [
+  "any",
+  "tcp",
+  "udp",
+  "tcp/udp",
+  "icmp",
+  "ipv6",
+  "esp",
+  "ah",
+  "gre",
+  "igmp",
+  "pim",
+  "ospf",
+  "carp",
+  "pfsync",
+];
+
 /* ------------------------------------------------------------------ shells */
 
 export function TabButtons<T extends string>({
@@ -178,7 +195,7 @@ function RuleModal({
           <div className="field">
             <label>{t("protocol")}</label>
             <select value={form.protocol} onChange={(e) => set("protocol", e.target.value)}>
-              {["any", "tcp", "udp", "tcp/udp", "icmp", "icmp6", "esp", "ah", "gre"].map((p) => (
+              {PROTOCOL_OPTIONS.map((p) => (
                 <option key={p} value={p}>
                   {p}
                 </option>
@@ -349,7 +366,7 @@ export function RulesTab({
                     </span>
                   </td>
                   <td className="mono">{(rule.interface || []).join(", ")}</td>
-                  <td className="mono">{rule.protocol}</td>
+                  <td className="mono">{rule.protocol || "any"}</td>
                   <td className="mono">
                     {rule.source}
                     {rule.source_port ? `:${rule.source_port}` : ""}
@@ -998,14 +1015,16 @@ export function NatTab({
 export function FirewallPanel({ nodeId, role }: { nodeId: number; role: Role }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"rules" | "aliases" | "nat">("rules");
-  const { data: applyData, reload: reloadApply } = useAsync(
+  const { data: applyData, loading: applyLoading, error: applyError, reload: reloadApply } = useAsync(
     () => Api.applyStatus(nodeId),
     [nodeId]
   );
   const [applying, setApplying] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const canWrite = role === "admin" || role === "operator";
-  const applied = applyData?.applied !== false;
+  // Do not show a green "applied" state when the status request failed or has
+  // not completed yet; in that case allow the operator to apply explicitly.
+  const applied: boolean | null = applyData ? applyData.applied !== false : null;
 
   async function applyChanges() {
     setApplying(true);
@@ -1032,31 +1051,45 @@ export function FirewallPanel({ nodeId, role }: { nodeId: number; role: Role }) 
       <div
         className="toolbar"
         style={{
-          background: applied ? "rgba(52,211,153,0.08)" : "rgba(251,191,36,0.1)",
+          background:
+            applied === true
+              ? "rgba(52,211,153,0.08)"
+              : applied === false
+              ? "rgba(251,191,36,0.1)"
+              : "rgba(148,163,184,0.08)",
           border: "1px solid",
-          borderColor: applied ? "rgba(52,211,153,0.3)" : "rgba(251,191,36,0.35)",
+          borderColor:
+            applied === true
+              ? "rgba(52,211,153,0.3)"
+              : applied === false
+              ? "rgba(251,191,36,0.35)"
+              : "rgba(148,163,184,0.3)",
           borderRadius: 8,
           padding: "8px 12px",
           marginBottom: 14,
         }}
       >
         <span className="small">
-          {applied ? (
+          {applied === true ? (
             <>✅ {t("applied")}</>
-          ) : (
+          ) : applied === false ? (
             <>
               ⚠️ {t("applyPending")}
               {applyData?.pending_subsystems?.length > 0 && (
                 <span className="muted">: {applyData.pending_subsystems.join(", ")}</span>
               )}
             </>
+          ) : applyLoading ? (
+            <>{t("loading")}</>
+          ) : (
+            <>{t("applyStatusUnknown")}{applyError ? `: ${applyError}` : ""}</>
           )}
         </span>
         {canWrite && (
           <button
             className="btn btn-primary btn-sm"
             onClick={applyChanges}
-            disabled={applying || applied}
+            disabled={applying || applied === true}
           >
             {applying ? t("loading") : t("apply")}
           </button>

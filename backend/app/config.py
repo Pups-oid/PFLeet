@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     # CORS (comma-separated origins)
     cors_origins: str = "http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080"
+    # Proxy peers whose X-Forwarded-For header is trusted (CIDR, comma-separated).
+    trusted_proxies: str = "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
     # Scheduler / polling
     scheduler_enabled: bool = True
@@ -40,6 +42,10 @@ class Settings(BaseSettings):
     backup_retention: int = 30
     metrics_retention_days: int = 7
     pfsense_timeout_seconds: float = 15.0
+    # Post-install verification: how often to re-check and when a result is stale.
+    verification_interval_seconds: int = 300
+    verification_stale_seconds: int = 900
+    verification_history_days: int = 30
 
     # Demo mode: seed two nodes pointing to the bundled mock pfSense server
     demo_mode: bool = False

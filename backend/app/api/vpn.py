@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Node, User
 from ..pfsense import PfSenseError, pfsense_client
+from ..services.serializers import sanitize_vpn_data
 from .deps import get_current_user, get_db, get_runtime
 
 router = APIRouter(prefix="/nodes/{node_id}/vpn", tags=["vpn"])
@@ -51,7 +52,7 @@ async def get_vpn_status(
             errors.append(str(result))
             data[key] = []
         else:
-            data[key] = result or []
+            data[key] = sanitize_vpn_data(result or [])
     if len(errors) == len(_KEYS):
         raise HTTPException(status_code=502, detail=errors[0])
     data["errors"] = errors

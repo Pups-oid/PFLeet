@@ -83,7 +83,7 @@ export const Api = {
   deleteNode: (id: number) => api(`/nodes/${id}`, { method: "DELETE" }),
   testNode: (id: number) => api(`/nodes/${id}/test`, { method: "POST" }),
   pollNode: (id: number) => api(`/nodes/${id}/poll`, { method: "POST" }),
-  metrics: (id: number, hours = 24) => api(`/nodes/${id}/metrics?hours=${hours}`),
+  metrics: (id: number, hours = 24) => api(`/nodes/${id}/metrics?hours=${hours}&limit=20000`),
   nodeBackups: (id: number) => api(`/nodes/${id}/backups`),
   createBackup: (id: number, note?: string) =>
     api(`/nodes/${id}/backups`, { method: "POST", body: note ? { note } : {} }),
@@ -170,6 +170,14 @@ export const Api = {
   applyCentralFirewall: (nodeIds: number[] | "all") =>
     api("/central/firewall/apply", { method: "POST", body: { node_ids: nodeIds } }),
   ruleStatsOverview: () => api("/stats/rules"),
+
+  verificationSummary: () => api("/verification/summary"),
+  verificationResults: (query = "") =>
+    api(`/verification/results${query ? `?${query}` : ""}`),
+  verificationHistory: (query = "") =>
+    api(`/verification/history${query ? `?${query}` : ""}`),
+  runVerification: (data: any = {}) =>
+    api("/verification/run", { method: "POST", body: data }),
 
   packageProfiles: () => api("/packages/profiles"),
   packageCatalog: () => api("/packages/catalog"),

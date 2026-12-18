@@ -13,6 +13,7 @@ from ..pfsense import PfSenseError, pfsense_client
 from .alerts import raise_alert, resolve_alert
 from .auth_logs import collect_auth_logs
 from .rule_stats import collect_rule_stats
+from .serializers import sanitize_vpn_data
 
 logger = logging.getLogger("pfleet.monitor")
 
@@ -107,14 +108,14 @@ async def refresh_node(runtime: Any, db: AsyncSession, node: Node) -> bool:
         node.last_packages_at = utcnow()
 
     vpn_results = [ipsec_sas, ovpn_servers, ovpn_clients, wg_tunnels, wg_peers]
-    prev_vpn = node.vpn or {}
+    prev_vpn = sanitize_vpn_data(node.vpn or {})
     vpn_data: dict[str, Any] = {}
     any_vpn_ok = False
     for key, result in zip(_VPN_KEYS, vpn_results):
         if isinstance(result, Exception):
             vpn_data[key] = prev_vpn.get(key, [])
         else:
-            vpn_data[key] = result or []
+            vpn_data[key] = sanitize_vpn_data(result or [])
             any_vpn_ok = True
     if any_vpn_ok:
         node.vpn = vpn_data
@@ -275,14 +276,15 @@ async def refresh_all_nodes(runtime: Any) -> None:
 
     async def one(node_id: int) -> None:
         async with semaphore:
-            async with runtime.session() as db:
-                node = await db.get(Node, node_id)
-                if node is None or not node.enabled:
-                    return
-                try:
-                    await refresh_node(runtime, db, node)
-                except Exception:  # noqa: BLE001
-                    logger.exception("Refresh failed for node %s", node_id)
+            async with runtime.node_lock(node_id):
+                async with runtime.session() as db:
+                    node = await db.get(Node, node_id)
+                    if node is None or not node.enabled:
+                        return
+                    try:
+                        await refresh_node(runtime, db, node)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("Refresh failed for node %s", node_id)
 
     await asyncio.gather(*(one(nid) for nid in ids))
     await prune_metrics(runtime)

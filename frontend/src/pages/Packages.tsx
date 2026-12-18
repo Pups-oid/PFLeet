@@ -8,7 +8,7 @@ import type {
   Role,
   SyncResult,
 } from "../types";
-import { Banner, fmtDate, useAsync } from "../ui";
+import { Banner, fmtDate, useAsync, useConfirm } from "../ui";
 import { NodeSelector } from "./NodeSelector";
 
 function resultText(results: SyncResult[]): string {
@@ -143,6 +143,7 @@ export function PackagesPage({ role }: { role: Role }) {
   const [packageName, setPackageName] = useState("");
   const [message, setMessage] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const { confirm, confirmElement } = useConfirm();
 
   const nodes = nodesQ.data || [];
   useEffect(() => {
@@ -216,7 +217,12 @@ export function PackagesPage({ role }: { role: Role }) {
               <button
                 className="btn btn-danger"
                 disabled={busy || !packageName.trim() || selected.length === 0}
-                onClick={() => changePackage(true)}
+                onClick={() =>
+                  confirm(
+                    `${t("removePackageConfirm")} ${packageName.trim()} (${selected.length})?`,
+                    () => changePackage(true)
+                  )
+                }
               >
                 {t("remove")}
               </button>
@@ -337,6 +343,7 @@ export function PackagesPage({ role }: { role: Role }) {
           </div>
         )}
       </div>
+      {confirmElement}
     </div>
   );
 }

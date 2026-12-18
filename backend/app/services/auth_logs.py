@@ -7,7 +7,6 @@ username, source address, node, event type and raw line.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -16,8 +15,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import AuditLog, AuthLogState, Node, utcnow
+from ..models import AuditLog, Node, utcnow
 from ..pfsense import PfSenseError, pfsense_client
+from .log_cursor import new_log_lines
 
 logger = logging.getLogger("pfleet.auth_logs")
 
@@ -70,10 +70,6 @@ _MONTHS = {
 }
 
 
-def _fingerprint(line: str) -> str:
-    return hashlib.sha256(line.encode("utf-8", errors="replace")).hexdigest()
-
-
 def _parse_event_time(line: str) -> datetime:
     now = utcnow()
     match = _SYSLOG_RE.match(line)
@@ -110,20 +106,7 @@ def parse_auth_line(line: str) -> dict[str, Any] | None:
 async def collect_auth_logs(
     runtime: Any, db: AsyncSession, node: Node, logs: list[str]
 ) -> dict[str, Any]:
-    state = await db.get(AuthLogState, node.id)
-    if state is None:
-        state = AuthLogState(node_id=node.id)
-        db.add(state)
-    new_lines: list[str]
-    if state.last_fingerprint:
-        index = -1
-        for i in range(len(logs) - 1, -1, -1):
-            if _fingerprint(logs[i]) == state.last_fingerprint:
-                index = i
-                break
-        new_lines = logs[index + 1:] if index >= 0 else logs
-    else:
-        new_lines = logs
+    new_lines = await new_log_lines(db, node.id, "auth", logs)
     recorded = 0
     for line in new_lines:
         event = parse_auth_line(line)
@@ -144,8 +127,6 @@ async def collect_auth_logs(
             )
         )
         recorded += 1
-    if logs:
-        state.last_fingerprint = _fingerprint(logs[-1])
     await db.commit()
     return {"processed": len(new_lines), "recorded": recorded}
 

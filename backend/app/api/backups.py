@@ -39,18 +39,15 @@ async def list_backups(
     stmt = select(Backup, Node.name).join(Node, Backup.node_id == Node.id)
     if node_id is not None:
         stmt = stmt.where(Backup.node_id == node_id)
-    stmt = stmt.order_by(Backup.node_id, Backup.id)
+    stmt = stmt.order_by(Backup.id.desc()).offset(offset).limit(limit)
     rows = (await db.execute(stmt)).all()
-    last_by_node: dict[int, int] = {}
     items: list[dict[str, Any]] = []
     for backup, node_name in rows:
-        previous_id = last_by_node.get(backup.node_id)
+        previous_id = await get_previous_backup_id(db, backup)
         items.append(
             serialize_backup(backup, node_name=node_name, previous_id=previous_id)
         )
-        last_by_node[backup.node_id] = backup.id
-    items.sort(key=lambda item: item["id"], reverse=True)
-    return items[offset : offset + limit]
+    return items
 
 
 @router.get("/{backup_id}")

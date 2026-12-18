@@ -17,6 +17,7 @@ from . import (
     nodes,
     packages,
     users,
+    verification,
     vpn,
 )
 
@@ -37,3 +38,4 @@ api_router.include_router(packages.router)
 api_router.include_router(hygiene.router)
 api_router.include_router(logging_api.router)
 api_router.include_router(network.router)
+api_router.include_router(verification.router)

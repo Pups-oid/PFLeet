@@ -11,6 +11,27 @@ SECRET_KEYS = {
     "telegram": ["bot_token"],
     "email": ["password"],
 }
+# Fields returned by pfREST status endpoints that must never leave Pfleet.
+SENSITIVE_VPN_KEYS = {
+    "preshared_key",
+    "presharedkey",
+    "private_key",
+    "privatekey",
+    "mgmt",
+}
+
+
+def sanitize_vpn_data(value: Any) -> Any:
+    """Recursively strip VPN secrets from pfREST status payloads."""
+    if isinstance(value, dict):
+        return {
+            key: sanitize_vpn_data(item)
+            for key, item in value.items()
+            if str(key).lower() not in SENSITIVE_VPN_KEYS
+        }
+    if isinstance(value, list):
+        return [sanitize_vpn_data(item) for item in value]
+    return value
 
 
 def iso(dt: datetime | None) -> str | None:
@@ -102,7 +123,7 @@ def serialize_node_detail(
             "gateways": node.gateways or [],
             "services": node.services or [],
             "carp": node.carp or {},
-            "vpn": node.vpn or {},
+            "vpn": sanitize_vpn_data(node.vpn or {}),
             "packages": node.packages or [],
             "last_packages_at": iso(node.last_packages_at),
             "last_vpn_at": iso(node.last_vpn_at),

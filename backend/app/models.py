@@ -339,6 +339,25 @@ class AuthLogState(Base):
     )
 
 
+class LogCursor(Base):
+    """Bounded window of fingerprints of the last ingested log lines.
+
+    Stored separately from the legacy single-fingerprint state tables so that
+    existing databases get the new table via ``create_all`` without an ALTER.
+    """
+
+    __tablename__ = "log_cursors"
+
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    fingerprints: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 # --------------------------------------------------------------------------- package management
 
 
@@ -360,3 +379,60 @@ class PackageConfig(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+# --------------------------------------------------------------------------- policy verification
+
+
+class VerificationResult(Base):
+    """Latest verification state for one managed policy object on one node."""
+
+    __tablename__ = "verification_results"
+    __table_args__ = (
+        UniqueConstraint("node_id", "object_type", "object_key", name="uq_verification_object"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    object_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    expected_spec: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    expected_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    observed_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="stale", index=True, nullable=False)
+    applied: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    diff: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class VerificationRun(Base):
+    """History of verification checks, used for trends and latency statistics."""
+
+    __tablename__ = "verification_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    node_id: Mapped[int] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    object_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
+    applied: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    manual: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True, nullable=False)

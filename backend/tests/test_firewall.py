@@ -31,10 +31,31 @@ async def test_rules_crud_with_manual_apply(
     assert created.status_code == 200, created.text
     rule = created.json()["rule"]
     assert rule["descr"] == "Test rule"
-    # allow rules are placed at the top of the ruleset
-    assert rule["id"] == 0
+    # allow rules are appended at the bottom and never shadow existing deny rules
+    assert rule["id"] == 6
     rules = (await client.get(f"{url}/rules", headers=admin_headers)).json()["rules"]
-    assert rules[0]["descr"] == "Test rule"
+    assert rules[-1]["descr"] == "Test rule"
+    denied = await client.post(
+        f"{url}/rules",
+        headers=admin_headers,
+        json={
+            "type": "block",
+            "interface": ["wan"],
+            "ipprotocol": "inet",
+            "protocol": "tcp",
+            "source": "any",
+            "destination": "any",
+            "destination_port": "23",
+            "descr": "Deny telnet",
+        },
+    )
+    assert denied.status_code == 200, denied.text
+    denied_rule = denied.json()["rule"]
+    # deny rules take priority and are placed at the top
+    assert denied_rule["id"] == 0
+    rules = (await client.get(f"{url}/rules", headers=admin_headers)).json()["rules"]
+    assert rules[0]["descr"] == "Deny telnet"
+    rule = next(r for r in rules if r["descr"] == "Test rule")
     apply_status = (
         await client.get(f"{url}/apply", headers=admin_headers)
     ).json()
@@ -58,6 +79,10 @@ async def test_rules_crud_with_manual_apply(
         f"{url}/rules/{rule['id']}", headers=admin_headers
     )
     assert deleted.status_code == 200
+    denied_now = await client.delete(
+        f"{url}/rules/{denied_rule['id']}", headers=admin_headers
+    )
+    assert denied_now.status_code == 200
     rules = (await client.get(f"{url}/rules", headers=admin_headers)).json()["rules"]
     assert len(rules) == 6
 

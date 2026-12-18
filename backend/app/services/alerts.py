@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import smtplib
+import ssl
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from typing import Any
@@ -89,15 +90,23 @@ def _send_email(config: dict[str, Any], subject: str, body: str) -> None:
     use_ssl = bool(config.get("use_ssl", False))
     use_tls = bool(config.get("use_tls", True)) and not use_ssl
     timeout = 10
+    context = ssl.create_default_context()
+    ca_file = str(config.get("tls_ca_file") or "").strip()
+    if ca_file:
+        context.load_verify_locations(cafile=ca_file)
+    if config.get("tls_verify") is False:
+        # Explicit opt-out for legacy self-signed SMTP relays.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
     if use_ssl:
-        with smtplib.SMTP_SSL(host, port, timeout=timeout) as smtp:
+        with smtplib.SMTP_SSL(host, port, timeout=timeout, context=context) as smtp:
             if username:
                 smtp.login(username, password)
             smtp.send_message(msg)
     else:
         with smtplib.SMTP(host, port, timeout=timeout) as smtp:
             if use_tls:
-                smtp.starttls()
+                smtp.starttls(context=context)
             if username:
                 smtp.login(username, password)
             smtp.send_message(msg)

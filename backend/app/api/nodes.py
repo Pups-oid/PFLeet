@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -70,6 +71,12 @@ async def _get_node(db: AsyncSession, node_id: int) -> Node:
     if node is None:
         raise HTTPException(status_code=404, detail="Узел не найден")
     return node
+
+
+def _effective_ssh_host(base_url: str, ssh_host: str | None) -> str:
+    if ssh_host and ssh_host.strip():
+        return ssh_host.strip().lower()
+    return (urlparse(base_url).hostname or "").strip().lower()
 
 
 @router.get("")
@@ -189,11 +196,43 @@ async def update_node(
         if clash is not None:
             raise HTTPException(status_code=409, detail="Узел с таким именем уже существует")
         node.name = name
+    new_base_url = node.base_url
     if data.get("base_url") is not None:
         try:
-            node.base_url = normalize_base_url(data["base_url"])
+            new_base_url = normalize_base_url(data["base_url"])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+    new_ssh_host = node.ssh_host
+    if "ssh_host" in data:
+        new_ssh_host = (str(data["ssh_host"]).strip() if data["ssh_host"] else None)
+
+    # An operator may edit nodes, but must not be able to redirect stored
+    # credentials to an endpoint they control. Changing where credentials are
+    # sent requires either admin rights or fresh credentials for the new endpoint.
+    if current.role != "admin":
+        base_url_changed = new_base_url != node.base_url
+        verify_disabled = bool(node.verify_tls and data.get("verify_tls") is False)
+        if (base_url_changed or verify_disabled) and not data.get("api_key"):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Смена адреса узла или отключение проверки TLS оператором требует "
+                    "повторного ввода API-ключа для нового адреса"
+                ),
+            )
+        has_stored_ssh = bool(node.ssh_password_enc or node.ssh_private_key_enc)
+        old_ssh_host = _effective_ssh_host(node.base_url, node.ssh_host)
+        new_ssh_host_effective = _effective_ssh_host(new_base_url, new_ssh_host)
+        fresh_ssh = bool(data.get("ssh_password") or data.get("ssh_private_key"))
+        if has_stored_ssh and old_ssh_host != new_ssh_host_effective and not fresh_ssh:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Смена SSH-хоста оператором требует повторного ввода SSH-пароля "
+                    "или приватного ключа"
+                ),
+            )
+    node.base_url = new_base_url
     if data.get("api_key"):
         node.api_key_enc = runtime.box.encrypt(str(data["api_key"]))
     if "description" in data:
@@ -213,15 +252,19 @@ async def update_node(
     if data.get("backup_transport") is not None:
         node.backup_transport = data["backup_transport"]
     if "ssh_host" in data:
-        node.ssh_host = (str(data["ssh_host"]).strip() if data["ssh_host"] else None)
+        node.ssh_host = new_ssh_host
     if data.get("ssh_port") is not None:
         node.ssh_port = int(data["ssh_port"])
     if "ssh_username" in data:
         node.ssh_username = (str(data["ssh_username"]).strip() if data["ssh_username"] else None)
-    if data.get("ssh_password"):
-        node.ssh_password_enc = runtime.box.encrypt(str(data["ssh_password"]))
-    if data.get("ssh_private_key"):
-        node.ssh_private_key_enc = runtime.box.encrypt(str(data["ssh_private_key"]))
+    if "ssh_password" in data:
+        node.ssh_password_enc = (
+            runtime.box.encrypt(str(data["ssh_password"])) if data["ssh_password"] else None
+        )
+    if "ssh_private_key" in data:
+        node.ssh_private_key_enc = (
+            runtime.box.encrypt(str(data["ssh_private_key"])) if data["ssh_private_key"] else None
+        )
     await db.commit()
     await db.refresh(node)
     await log_audit(
@@ -289,7 +332,8 @@ async def poll_node(
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
     runtime = get_runtime(request)
-    await refresh_node(runtime, db, node)
+    async with runtime.node_lock(node_id):
+        await refresh_node(runtime, db, node)
     await db.refresh(node)
     await log_audit(
         db,
@@ -307,7 +351,7 @@ async def poll_node(
 async def node_metrics(
     node_id: int,
     hours: float = Query(default=24, ge=0, le=24 * 31),
-    limit: int = Query(default=1000, ge=1, le=5000),
+    limit: int = Query(default=5000, ge=1, le=20000),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
@@ -338,7 +382,9 @@ async def node_rule_stats(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
-    return await fetch_node_rule_stats(get_runtime(request), db, node)
+    runtime = get_runtime(request)
+    async with runtime.node_lock(node_id):
+        return await fetch_node_rule_stats(runtime, db, node)
 
 
 @router.get("/{node_id}/backups")
@@ -379,9 +425,10 @@ async def create_node_backup(
     runtime = get_runtime(request)
     note = payload.get("note") if isinstance(payload, dict) else None
     try:
-        backup, created = await create_backup(
-            runtime, db, node, source="manual", note=str(note) if note else None
-        )
+        async with runtime.node_lock(node_id):
+            backup, created = await create_backup(
+                runtime, db, node, source="manual", note=str(note) if note else None
+            )
     except PfSenseError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     await log_audit(

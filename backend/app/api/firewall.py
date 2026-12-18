@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import Node, User
 from ..pfsense import PfSenseError
 from ..services import firewall as fw
+from ..services import verification
 from ..services.audit import log_audit
 from .deps import client_ip, get_current_user, get_db, get_runtime, require_roles
 
@@ -50,8 +51,9 @@ async def create_rule(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
-        rule = await fw.create_rule(get_runtime(request), node, payload, apply=apply)
+        rule = await fw.create_rule(runtime, node, payload, apply=apply)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except PfSenseError as exc:
@@ -65,6 +67,8 @@ async def create_rule(
         details=f"id={rule.get('id')} descr={rule.get('descr')}",
         ip_address=client_ip(request),
     )
+    await verification.record_local_rule(runtime, db, node, rule)
+    await verification.try_verify_node(runtime, db, node)
     return {"rule": rule}
 
 
@@ -79,9 +83,10 @@ async def update_rule(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
         rule = await fw.update_rule(
-            get_runtime(request), node, rule_id, payload, apply=apply
+            runtime, node, rule_id, payload, apply=apply
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -96,6 +101,8 @@ async def update_rule(
         details=f"id={rule_id} fields={','.join(payload.keys())}",
         ip_address=client_ip(request),
     )
+    await verification.record_local_rule(runtime, db, node, rule)
+    await verification.try_verify_node(runtime, db, node)
     return {"rule": rule}
 
 
@@ -109,8 +116,9 @@ async def delete_rule(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
-        await fw.delete_rule(get_runtime(request), node, rule_id, apply=apply)
+        await fw.delete_rule(runtime, node, rule_id, apply=apply)
     except PfSenseError as exc:
         raise _bad_gateway(exc)
     await log_audit(
@@ -121,6 +129,9 @@ async def delete_rule(
         node_id=node.id,
         details=f"id={rule_id}",
         ip_address=client_ip(request),
+    )
+    await verification.forget_local(
+        runtime, db, node, verification.LOCAL_RULE, f"rule:{rule_id}"
     )
     return {"ok": True}
 
@@ -147,8 +158,9 @@ async def apply_changes(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
-        result = await fw.apply_with_backup(get_runtime(request), db, node)
+        result = await fw.apply_with_backup(runtime, db, node)
     except PfSenseError as exc:
         raise _bad_gateway(exc)
     await log_audit(
@@ -160,6 +172,7 @@ async def apply_changes(
         details=f"backup_id={result.get('backup_id')} backup_error={result.get('backup_error')}",
         ip_address=client_ip(request),
     )
+    await verification.try_verify_node(runtime, db, node)
     return result
 
 
@@ -188,8 +201,9 @@ async def create_alias(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
-        alias = await fw.create_alias(get_runtime(request), node, payload, apply=apply)
+        alias = await fw.create_alias(runtime, node, payload, apply=apply)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except PfSenseError as exc:
@@ -203,6 +217,8 @@ async def create_alias(
         details=f"id={alias.get('id')} name={alias.get('name')}",
         ip_address=client_ip(request),
     )
+    await verification.record_local_alias(runtime, db, node, alias)
+    await verification.try_verify_node(runtime, db, node)
     return {"alias": alias}
 
 
@@ -217,9 +233,10 @@ async def update_alias(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
         alias = await fw.update_alias(
-            get_runtime(request), node, alias_id, payload, apply=apply
+            runtime, node, alias_id, payload, apply=apply
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -234,6 +251,8 @@ async def update_alias(
         details=f"id={alias_id}",
         ip_address=client_ip(request),
     )
+    await verification.record_local_alias(runtime, db, node, alias)
+    await verification.try_verify_node(runtime, db, node)
     return {"alias": alias}
 
 
@@ -247,8 +266,9 @@ async def delete_alias(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     node = await _get_node(db, node_id)
+    runtime = get_runtime(request)
     try:
-        await fw.delete_alias(get_runtime(request), node, alias_id, apply=apply)
+        await fw.delete_alias(runtime, node, alias_id, apply=apply)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except PfSenseError as exc:
@@ -261,6 +281,9 @@ async def delete_alias(
         node_id=node.id,
         details=f"id={alias_id}",
         ip_address=client_ip(request),
+    )
+    await verification.forget_local(
+        runtime, db, node, verification.LOCAL_ALIAS, f"alias:{alias_id}"
     )
     return {"ok": True}
 

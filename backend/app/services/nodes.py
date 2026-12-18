@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +15,13 @@ from .serializers import serialize_node, serialize_node_detail
 
 def normalize_base_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        raise ValueError("URL должен начинаться с http:// или https://")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL должен быть корректным http:// или https:// адресом с хостом")
+    if parsed.username or parsed.password:
+        raise ValueError("URL не должен содержать логин и пароль")
+    if parsed.query or parsed.fragment:
+        raise ValueError("URL не должен содержать query-параметры или фрагмент")
     return url
 
 

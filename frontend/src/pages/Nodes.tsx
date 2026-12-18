@@ -21,6 +21,7 @@ interface FormState {
   ssh_username: string;
   ssh_password: string;
   ssh_private_key: string;
+  clear_ssh_credentials: boolean;
 }
 
 function emptyForm(): FormState {
@@ -31,7 +32,7 @@ function emptyForm(): FormState {
     description: "",
     location: "",
     tags: "",
-    verify_tls: false,
+    verify_tls: true,
     enabled: true,
     backup_interval_hours: "",
     backup_retention: "",
@@ -41,6 +42,7 @@ function emptyForm(): FormState {
     ssh_username: "",
     ssh_password: "",
     ssh_private_key: "",
+    clear_ssh_credentials: false,
   };
 }
 
@@ -79,6 +81,7 @@ export function NodeFormModal({
         ssh_username: node.ssh_username || "",
         ssh_password: "",
         ssh_private_key: "",
+        clear_ssh_credentials: false,
       };
     }
     return emptyForm();
@@ -112,6 +115,10 @@ export function NodeFormModal({
     if (form.api_key) payload.api_key = form.api_key;
     if (form.ssh_password) payload.ssh_password = form.ssh_password;
     if (form.ssh_private_key) payload.ssh_private_key = form.ssh_private_key;
+    if (form.clear_ssh_credentials && node) {
+      payload.ssh_password = "";
+      payload.ssh_private_key = "";
+    }
     return payload;
   }
 
@@ -286,6 +293,16 @@ export function NodeFormModal({
             />
             <div className="hint">{t("sshHint")}</div>
           </div>
+          {node?.ssh_configured && (
+            <label className="checkbox" style={{ gridColumn: "1 / -1" }}>
+              <input
+                type="checkbox"
+                checked={form.clear_ssh_credentials}
+                onChange={(e) => set("clear_ssh_credentials", e.target.checked)}
+              />
+              {t("clearSshCredentials")}
+            </label>
+          )}
         </div>
       </form>
     </Modal>

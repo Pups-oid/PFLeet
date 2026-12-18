@@ -14,6 +14,7 @@ import { PackagesPage } from "./pages/Packages";
 import { HygienePage } from "./pages/Hygiene";
 import { LoggingPage } from "./pages/Logging";
 import { NetworkPage } from "./pages/Network";
+import { VerificationPage } from "./pages/Verification";
 
 type RouteName =
   | "dashboard"
@@ -24,6 +25,7 @@ type RouteName =
   | "hygiene"
   | "logging"
   | "network"
+  | "verification"
   | "backups"
   | "alerts"
   | "channels"
@@ -42,6 +44,7 @@ const NAV: { key: RouteName; icon: string; label: string; adminOnly?: boolean }[
   { key: "central", icon: "❖", label: "central" },
   { key: "packages", icon: "▣", label: "packages" },
   { key: "hygiene", icon: "✓", label: "hygiene" },
+  { key: "verification", icon: "✔", label: "verification" },
   { key: "logging", icon: "⇢", label: "logging" },
   { key: "network", icon: "⇄", label: "networkPage" },
   { key: "backups", icon: "⛁", label: "backups" },
@@ -135,6 +138,9 @@ export default function App() {
         break;
       case "network":
         content = <NetworkPage />;
+        break;
+      case "verification":
+        content = <VerificationPage role={user.role} />;
         break;
       case "backups":
         content = <BackupsPage role={user.role} />;

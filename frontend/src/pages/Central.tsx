@@ -9,6 +9,7 @@ import type {
   SyncResult,
 } from "../types";
 import { Banner, Modal, fmtBytes, useAsync, useConfirm } from "../ui";
+import { PROTOCOL_OPTIONS } from "./Firewall";
 import { NodeSelector } from "./NodeSelector";
 
 type CentralTab = "rules" | "aliases" | "stats";
@@ -334,7 +335,7 @@ function CentralRuleModal({
         <div className="field">
           <label>{t("protocol")}</label>
           <select value={form.protocol} onChange={(e) => set("protocol", e.target.value)}>
-            {["any", "tcp", "udp", "tcp/udp", "icmp", "icmp6", "esp", "ah", "gre"].map((p) => (
+            {PROTOCOL_OPTIONS.map((p) => (
               <option key={p} value={p}>{p}</option>
             ))}
           </select>
@@ -766,7 +767,10 @@ export function CentralPage({ role }: { role: Role }) {
   async function removeRule(rule: CentralRule) {
     try {
       const result = await Api.deleteCentralRule(rule.id);
-      setMessage({ kind: "success", text: `${rule.uid}: ${summarize(result.results)}` });
+      setMessage({
+        kind: result.ok ? "success" : "error",
+        text: `${rule.uid}: ${summarize(result.results)}`,
+      });
       rulesQ.reload();
       aliasesQ.reload();
     } catch (err) {
@@ -777,7 +781,10 @@ export function CentralPage({ role }: { role: Role }) {
   async function removeAlias(alias: CentralAlias) {
     try {
       const result = await Api.deleteCentralAlias(alias.id);
-      setMessage({ kind: "success", text: `${alias.name}: ${summarize(result.results)}` });
+      setMessage({
+        kind: result.ok ? "success" : "error",
+        text: `${alias.name}: ${summarize(result.results)}`,
+      });
       aliasesQ.reload();
     } catch (err) {
       setMessage({ kind: "error", text: err instanceof Error ? err.message : String(err) });
@@ -868,7 +875,7 @@ export function CentralPage({ role }: { role: Role }) {
                         <td>
                           <b>{rule.name}</b>
                           <div className="small muted mono">
-                            {spec.type} {spec.protocol} {spec.source} → {spec.destination}
+                            {spec.type} {spec.protocol || "any"} {spec.source} → {spec.destination}
                             {spec.destination_port ? `:${spec.destination_port}` : ""}
                           </div>
                         </td>
@@ -947,9 +954,23 @@ export function CentralPage({ role }: { role: Role }) {
                 {t("refresh")}
               </button>
               {canWrite && (
-                <button className="btn btn-sm btn-primary" onClick={() => setAliasModal({})}>
-                  + {t("addCentralAlias")}
-                </button>
+                <>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() =>
+                      confirm(t("centralApplyConfirm"), () => applyAll(), {
+                        title: t("apply"),
+                        confirmLabel: t("apply"),
+                        danger: false,
+                      })
+                    }
+                  >
+                    {t("apply")}
+                  </button>
+                  <button className="btn btn-sm btn-primary" onClick={() => setAliasModal({})}>
+                    + {t("addCentralAlias")}
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1062,7 +1083,10 @@ export function CentralPage({ role }: { role: Role }) {
           nodes={nodes}
           onClose={() => setRuleModal(null)}
           onSaved={(results) => {
-            setMessage({ kind: "success", text: summarize(results) });
+            setMessage({
+              kind: results.every((r) => r.ok) ? "success" : "error",
+              text: summarize(results),
+            });
             rulesQ.reload();
           }}
         />
@@ -1073,7 +1097,10 @@ export function CentralPage({ role }: { role: Role }) {
           nodes={nodes}
           onClose={() => setAliasModal(null)}
           onSaved={(results) => {
-            setMessage({ kind: "success", text: summarize(results) });
+            setMessage({
+              kind: results.every((r) => r.ok) ? "success" : "error",
+              text: summarize(results),
+            });
             aliasesQ.reload();
           }}
         />

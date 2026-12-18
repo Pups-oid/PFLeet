@@ -461,7 +461,7 @@ function VpnTab({ nodeId, initial }: { nodeId: number; initial: VpnData }) {
                           <td className="mono small">{c.remote_host}</td>
                           <td className="mono small">{c.virtual_addr}</td>
                           <td className="small">
-                            {fmtBytes(c.bytes_received)} / {fmtBytes(c.bytes_sent)}
+                            {fmtBytes(c.bytes_recv ?? c.bytes_received)} / {fmtBytes(c.bytes_sent)}
                           </td>
                         </tr>
                       ))}
@@ -601,6 +601,7 @@ function UpdatesTab({ nodeId, role }: { nodeId: number; role: Role }) {
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const { confirm, confirmElement } = useConfirm();
   const isAdmin = role === "admin";
+  const canRefresh = isAdmin || role === "operator";
 
   async function run(action: () => Promise<any>, okText: string) {
     setBusy(true);
@@ -629,13 +630,15 @@ function UpdatesTab({ nodeId, role }: { nodeId: number; role: Role }) {
           )}
         </div>
         <div className="row-actions">
-          <button
-            className="btn btn-sm"
-            disabled={busy}
-            onClick={() => run(() => Api.refreshUpdates(nodeId), t("saved"))}
-          >
-            {t("refresh")}
-          </button>
+          {canRefresh && (
+            <button
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => run(() => Api.refreshUpdates(nodeId), t("saved"))}
+            >
+              {t("refresh")}
+            </button>
+          )}
           {isAdmin && (
             <button
               className="btn btn-sm btn-danger"

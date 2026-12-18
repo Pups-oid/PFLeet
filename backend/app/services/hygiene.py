@@ -378,7 +378,10 @@ async def analyze_all(runtime: Any, db: AsyncSession) -> dict[str, Any]:
 
     async def one(node: Node) -> dict[str, Any]:
         async with semaphore:
-            return await analyze_node(runtime, db, node)
+            # Each concurrent task needs its own AsyncSession; sharing the
+            # request-scoped session across asyncio.gather is unsafe.
+            async with runtime.session() as session:
+                return await analyze_node(runtime, session, node)
 
     reports = await asyncio.gather(*(one(n) for n in nodes))
     totals = {"critical": 0, "warning": 0, "info": 0}

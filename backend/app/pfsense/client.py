@@ -256,14 +256,19 @@ class PfSenseClient:
 
     async def create_rule(self, data: dict[str, Any]) -> dict[str, Any]:
         payload = dict(data)
-        # Allow rules are inserted at the very top of the ruleset by default.
-        if payload.get("type") == "pass" and "placement" not in payload:
+        # pfSense evaluates interface rules top-down and stops at the first match.
+        # Blocking/rejecting rules must win over broader allow rules, so new deny
+        # rules are placed at the top. Allow rules are appended at the bottom and
+        # never silently shadow existing deny rules.
+        if payload.get("type") in ("block", "reject") and "placement" not in payload:
             payload["placement"] = 0
         return await self._post("/firewall/rule", payload) or {}
 
     async def update_rule(self, rule_id: int, data: dict[str, Any]) -> dict[str, Any]:
         payload = dict(data)
         payload["id"] = rule_id
+        if payload.get("type") in ("block", "reject") and "placement" not in payload:
+            payload["placement"] = 0
         return await self._patch("/firewall/rule", payload) or {}
 
     async def delete_rule(self, rule_id: int) -> Any:
@@ -418,7 +423,8 @@ class PfSenseClient:
 
     async def install_package(self, name: str) -> Any:
         # pfREST: POST /system/package {"name": "..."} installs or upgrades a package
-        return await self._post("/system/package", {"name": name, "async": True})
+        # Only documented fields are sent; the request completes after installation.
+        return await self._post("/system/package", {"name": name})
 
     async def remove_package(self, package_name: str) -> Any:
         packages = await self.get_packages()
@@ -428,7 +434,7 @@ class PfSenseClient:
         return await self._delete("/system/package", params={"id": target.get("id")})
 
     async def system_update(self) -> Any:
-        return await self._post("/system/update", {"async": True})
+        return await self._post("/system/update", {})
 
     # ------------------------------------------------------------------ config backup
 

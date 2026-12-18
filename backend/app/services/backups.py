@@ -152,17 +152,19 @@ async def create_backup(
         else runtime.settings.backup_retention
     )
     if retention and retention > 0:
-        backups = (
+        old_ids = (
             await db.execute(
-                select(Backup)
+                select(Backup.id)
                 .where(Backup.node_id == node.id)
                 .order_by(Backup.id.desc())
+                .offset(retention)
             )
         ).scalars().all()
-        extras = backups[retention:]
-        if extras:
-            for extra in extras:
-                await db.delete(extra)
+        if old_ids:
+            for backup_id in old_ids:
+                old = await db.get(Backup, backup_id)
+                if old is not None:
+                    await db.delete(old)
             await db.commit()
 
     return backup, True

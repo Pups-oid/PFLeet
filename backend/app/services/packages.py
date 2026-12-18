@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import time
 from typing import Any
 
 from sqlalchemy import select
@@ -20,6 +22,8 @@ from ..models import Node, PackageConfig, utcnow
 from ..pfsense import PfSenseError, pfsense_client
 
 logger = logging.getLogger("pfleet.packages")
+PACKAGE_INSTALL_TIMEOUT_SECONDS = 120.0
+PACKAGE_INSTALL_POLL_SECONDS = 2.0
 
 
 def _f(key: str, type_: str, default: Any = None, *, required: bool = False,
@@ -221,9 +225,27 @@ def resolve_available_package(
             candidates.append(pkg)
     if not candidates:
         return None
-    # Prefer packages not installed yet / with the greatest version string.
-    candidates.sort(key=lambda p: str(p.get("version") or ""), reverse=True)
+    # Compare versions numerically ("10.0" must win over "9.1"), not as strings.
+    def version_key(pkg: dict[str, Any]) -> tuple[int, ...]:
+        return tuple(int(part) for part in re.findall(r"\d+", str(pkg.get("version") or ""))) or (0,)
+
+    candidates.sort(key=version_key, reverse=True)
     return str(candidates[0].get("name"))
+
+
+async def _wait_until_installed(client: Any, profile_id: str) -> str:
+    """Wait until the freshly installed package is visible in the package list."""
+    deadline = time.monotonic() + PACKAGE_INSTALL_TIMEOUT_SECONDS
+    while True:
+        found = find_installed_package(profile_id, await client.get_packages())
+        if found is not None:
+            return str(found.get("name"))
+        if time.monotonic() >= deadline:
+            raise PfSenseError(
+                f"Пакет профиля {profile_id} не появился в списке установленных за "
+                f"{int(PACKAGE_INSTALL_TIMEOUT_SECONDS)} с"
+            )
+        await asyncio.sleep(PACKAGE_INSTALL_POLL_SECONDS)
 
 
 async def _node_package_data(
@@ -404,7 +426,7 @@ async def configure_profile(
                             "Пакет профиля не найден в репозитории pfSense этого узла"
                         )
                     await client.install_package(candidate)
-                    package_name = candidate
+                    package_name = await _wait_until_installed(client, profile_id)
                 else:
                     package_name = str(found.get("name"))
                 values = profile_values(profile_id, normalized, node)

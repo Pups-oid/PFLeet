@@ -12,7 +12,6 @@ such rules.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 from typing import Any
@@ -20,16 +19,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import FirewallLogState, Node, RuleStat, utcnow
+from ..models import Node, RuleStat, utcnow
 from ..pfsense import PfSenseError, pfsense_client
+from .log_cursor import new_log_lines
 
 logger = logging.getLogger("pfleet.rule_stats")
 
 _CSV_RE = re.compile(r"filterlog\[\d+\]:\s*(.+)$")
-
-
-def _fingerprint(line: str) -> str:
-    return hashlib.sha256(line.encode("utf-8", errors="replace")).hexdigest()
 
 
 def parse_filterlog_line(line: str) -> dict[str, Any] | None:
@@ -41,25 +37,41 @@ def parse_filterlog_line(line: str) -> dict[str, Any] | None:
     if "," not in csv_part:
         return None
     fields = csv_part.split(",")
-    if len(fields) < 18:
+    ip_version = fields[8].strip()
+    if ip_version == "6":
+        # IPv6 records: ..., ipversion, class, flowlabel, hoplimit, protoid,
+        # protoname, length, src, dst, [srcport, dstport]
+        if len(fields) < 17:
+            return None
+        proto = fields[13]
+        length_index = 14
+        src_index, dst_index = 15, 16
+        port_base = 17
+    elif ip_version == "4":
+        # IPv4 records: ..., ipversion, tos, ecn, ttl, id, offset, flags,
+        # protoid, protoname, length, src, dst, [srcport, dstport]
+        if len(fields) < 18:
+            return None
+        proto = fields[16]
+        length_index = 17
+        src_index, dst_index = 18, 19
+        port_base = 20
+    else:
         return None
     try:
         tracker = int(fields[3])
-        length = int(float(fields[17] or 0))
-    except (ValueError, TypeError):
+        length = int(float(fields[length_index] or 0))
+    except (ValueError, TypeError, IndexError):
         return None
     if tracker <= 0:
         return None
-    proto = fields[16] if len(fields) > 16 else ""
     if proto in ("tcp", "udp", "tcp/udp"):
-        src = fields[18] if len(fields) > 18 else ""
-        dst = fields[19] if len(fields) > 19 else ""
-        sport = fields[20] if len(fields) > 20 else ""
-        dport = fields[21] if len(fields) > 21 else ""
+        sport = fields[port_base] if len(fields) > port_base else ""
+        dport = fields[port_base + 1] if len(fields) > port_base + 1 else ""
     else:
-        src = fields[18] if len(fields) > 18 else ""
-        dst = fields[19] if len(fields) > 19 else ""
         sport = dport = ""
+    src = fields[src_index] if len(fields) > src_index else ""
+    dst = fields[dst_index] if len(fields) > dst_index else ""
     return {
         "tracker": tracker,
         "action": fields[6],
@@ -98,11 +110,6 @@ async def collect_rule_stats(
     logs: list[str],
     rules: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    state = await db.get(FirewallLogState, node.id)
-    if state is None:
-        state = FirewallLogState(node_id=node.id)
-        db.add(state)
-
     labels: dict[int, str] = {}
     if rules:
         for rule in rules:
@@ -113,16 +120,7 @@ async def collect_rule_stats(
             labels[tracker] = str(rule.get("descr") or "")
             await _get_or_create_stat(db, node.id, tracker, labels[tracker])
 
-    new_lines: list[str]
-    if state.last_fingerprint:
-        index = -1
-        for i in range(len(logs) - 1, -1, -1):
-            if _fingerprint(logs[i]) == state.last_fingerprint:
-                index = i
-                break
-        new_lines = logs[index + 1:] if index >= 0 else logs
-    else:
-        new_lines = logs
+    new_lines = await new_log_lines(db, node.id, "firewall", logs)
 
     processed = 0
     added_hits = 0
@@ -140,8 +138,6 @@ async def collect_rule_stats(
         added_hits += 1
         added_bytes += parsed["length"]
 
-    if logs:
-        state.last_fingerprint = _fingerprint(logs[-1])
     await db.commit()
     return {
         "processed": processed,

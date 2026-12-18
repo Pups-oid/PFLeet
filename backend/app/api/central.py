@@ -21,6 +21,7 @@ from ..models import (
 from ..pfsense import PfSenseError
 from ..services import central
 from ..services import firewall as fw
+from ..services import verification
 from ..services.audit import log_audit
 from ..services.rule_stats import serialize_rule_stat
 from .deps import client_ip, get_current_user, get_db, get_runtime, require_roles
@@ -163,6 +164,11 @@ async def create_rule(
         details=f"{rule.uid} {rule.name}; nodes={[r['node_name'] for r in results]}",
         ip_address=client_ip(request),
     )
+    runtime = get_runtime(request)
+    for target in rule.targets:
+        target_node = await db.get(Node, target.node_id)
+        if target_node is not None:
+            await verification.try_verify_node(runtime, db, target_node)
     return {"dry_run": False, "rule": _rule_out(rule, nodes), "results": results}
 
 
@@ -213,6 +219,12 @@ async def update_rule(
         details=f"{rule.uid} rev={rule.revision}; nodes={[r['node_name'] for r in results]}",
         ip_address=client_ip(request),
     )
+    runtime = get_runtime(request)
+    affected_ids = {r["node_id"] for r in results if r.get("node_id") is not None}
+    for affected_id in sorted(affected_ids):
+        affected_node = await db.get(Node, affected_id)
+        if affected_node is not None:
+            await verification.try_verify_node(runtime, db, affected_node)
     return {"dry_run": False, "rule": _rule_out(rule, nodes), "results": results}
 
 
@@ -228,9 +240,22 @@ async def delete_rule(
     results = await central.delete_rule_from_targets(
         get_runtime(request), db, rule, apply=apply
     )
+    if not all(r.get("ok") for r in results):
+        # Keep the central record when at least one node could not be cleaned up
+        # so the operator can retry instead of losing track of an orphaned rule.
+        return {"ok": False, "results": results}
     uid = rule.uid
+    runtime = get_runtime(request)
+    target_nodes = [
+        target_node
+        for target in rule.targets
+        if (target_node := await db.get(Node, target.node_id)) is not None
+    ]
     await db.delete(rule)
     await db.commit()
+    await verification.forget_object(
+        runtime, db, verification.CENTRAL_RULE, uid, target_nodes
+    )
     await log_audit(
         db,
         username=current.username,
@@ -271,6 +296,11 @@ async def sync_rule(
             details=f"{rule.uid}; nodes={[r['node_name'] for r in results]}",
             ip_address=client_ip(request),
         )
+        runtime = get_runtime(request)
+        for node_id in sorted({r["node_id"] for r in results if r.get("node_id") is not None}):
+            result_node = await db.get(Node, node_id)
+            if result_node is not None:
+                await verification.try_verify_node(runtime, db, result_node)
     return {"dry_run": body.dry_run, "rule": _rule_out(rule, await _node_map(db)), "results": results}
 
 
@@ -348,6 +378,11 @@ async def create_alias(
         details=f"{alias.uid} {alias.name}; nodes={[r['node_name'] for r in results]}",
         ip_address=client_ip(request),
     )
+    runtime = get_runtime(request)
+    for target in alias.targets:
+        target_node = await db.get(Node, target.node_id)
+        if target_node is not None:
+            await verification.try_verify_node(runtime, db, target_node)
     return {"dry_run": False, "alias": _alias_out(alias, nodes), "results": results}
 
 
@@ -386,6 +421,12 @@ async def update_alias(
         details=f"{alias.uid} {alias.name} rev={alias.revision}; nodes={[r['node_name'] for r in results]}",
         ip_address=client_ip(request),
     )
+    runtime = get_runtime(request)
+    affected_ids = {r["node_id"] for r in results if r.get("node_id") is not None}
+    for affected_id in sorted(affected_ids):
+        affected_node = await db.get(Node, affected_id)
+        if affected_node is not None:
+            await verification.try_verify_node(runtime, db, affected_node)
     return {"dry_run": False, "alias": _alias_out(alias, nodes), "results": results}
 
 
@@ -401,9 +442,20 @@ async def delete_alias(
     results = await central.delete_alias_from_targets(
         get_runtime(request), db, alias, apply=apply
     )
+    if not all(r.get("ok") for r in results):
+        return {"ok": False, "results": results}
     uid = alias.uid
+    runtime = get_runtime(request)
+    target_nodes = [
+        target_node
+        for target in alias.targets
+        if (target_node := await db.get(Node, target.node_id)) is not None
+    ]
     await db.delete(alias)
     await db.commit()
+    await verification.forget_object(
+        runtime, db, verification.CENTRAL_ALIAS, uid, target_nodes
+    )
     await log_audit(
         db,
         username=current.username,
@@ -444,6 +496,11 @@ async def sync_alias(
             details=f"{alias.uid} {alias.name}; nodes={[r['node_name'] for r in results]}",
             ip_address=client_ip(request),
         )
+        runtime = get_runtime(request)
+        for node_id in sorted({r["node_id"] for r in results if r.get("node_id") is not None}):
+            result_node = await db.get(Node, node_id)
+            if result_node is not None:
+                await verification.try_verify_node(runtime, db, result_node)
     return {"dry_run": body.dry_run, "alias": _alias_out(alias, await _node_map(db)), "results": results}
 
 
@@ -492,7 +549,7 @@ async def apply_all(
                     "error": None,
                     **result,
                 }
-            except PfSenseError as exc:
+            except Exception as exc:  # noqa: BLE001 - one node must not fail the batch
                 return {
                     "node_id": node.id,
                     "node_name": node.name,
@@ -511,6 +568,11 @@ async def apply_all(
         ),
         ip_address=client_ip(request),
     )
+    for item in results:
+        if item.get("ok"):
+            result_node = await db.get(Node, item["node_id"])
+            if result_node is not None:
+                await verification.try_verify_node(runtime, db, result_node)
     return {"results": results}
 
 

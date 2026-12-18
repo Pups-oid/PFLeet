@@ -122,7 +122,10 @@ def _alias_match(alias: CentralAlias, node_alias: dict[str, Any]) -> bool:
 
 def _normalize_for_compare(fields: list[str], spec: dict[str, Any], actual: dict[str, Any]) -> tuple[dict, dict]:
     def norm(field: str, value: Any) -> Any:
-        if field in ("descr", "name", "source", "destination", "source_port", "destination_port", "protocol", "ipprotocol", "type", "url", "updatefreq"):
+        if field == "protocol":
+            text = "" if value is None else str(value).strip().lower()
+            return "any" if text in ("", "any") else text
+        if field in ("descr", "name", "source", "destination", "source_port", "destination_port", "ipprotocol", "type", "url", "updatefreq"):
             return "" if value is None else str(value)
         if field == "interface":
             if isinstance(value, list):
@@ -273,6 +276,8 @@ async def sync_alias(
     *,
     dry_run: bool = False,
     apply: bool = False,
+    old_name: str | None = None,
+    old_is_url: bool | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     payload = alias_node_payload(alias)
@@ -295,6 +300,11 @@ async def sync_alias(
         try:
             async with pfsense_client(runtime, node) as client:
                 if is_url:
+                    await fw.ensure_alias_name_available(
+                        client,
+                        str(payload["name"]),
+                        old_name=old_name or str(payload["name"]),
+                    )
                     aliases = await client.get_url_aliases()
                 else:
                     aliases = await client.get_aliases()
@@ -334,6 +344,27 @@ async def sync_alias(
                         created = await client.create_alias(payload)
                         node_alias_id = int(created.get("id"))
                     action = "created"
+                # Rename: remove the previous alias name from the node after the
+                # new definition has been written, before a single apply.
+                if old_name and old_name.lower() != str(payload["name"]).lower():
+                    deleting_url = is_url if old_is_url is None else old_is_url
+                    if deleting_url:
+                        old_items = await client.get_url_aliases()
+                    else:
+                        old_items = await client.get_aliases()
+                    previous = next(
+                        (
+                            a
+                            for a in old_items
+                            if str(a.get("name") or "").lower() == old_name.lower()
+                        ),
+                        None,
+                    )
+                    if previous is not None:
+                        if deleting_url:
+                            await client.delete_url_alias(str(previous.get("name")))
+                        else:
+                            await client.delete_alias(int(previous.get("id")))
                 if apply:
                     await client.apply_firewall()
             target.node_alias_id = node_alias_id
@@ -510,6 +541,150 @@ async def delete_alias_from_targets(
     return results
 
 
+async def detach_rule_targets(
+    runtime: Any,
+    db: AsyncSession,
+    rule: CentralRule,
+    targets: list[CentralRuleTarget],
+    *,
+    apply: bool = False,
+    dry_run: bool = False,
+) -> list[dict[str, Any]]:
+    """Remove deployed copies from nodes that are no longer targets."""
+    results: list[dict[str, Any]] = []
+    for target in targets:
+        node = await db.get(Node, target.node_id)
+        if node is None:
+            if not dry_run:
+                await db.delete(target)
+            continue
+        if dry_run:
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "action": "would_remove",
+                    "node_rule_id": target.node_rule_id,
+                    "error": None,
+                }
+            )
+            continue
+        try:
+            async with pfsense_client(runtime, node) as client:
+                rules = await client.get_rules()
+                existing = next((r for r in rules if _rule_match(rule, r)), None)
+                if existing is not None:
+                    await client.delete_rule(int(existing.get("id")))
+                    if apply:
+                        await client.apply_firewall()
+            if target in rule.targets:
+                rule.targets.remove(target)
+            await db.delete(target)
+            await db.commit()
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "action": "removed",
+                    "node_rule_id": existing.get("id") if existing else None,
+                    "error": None,
+                }
+            )
+        except (PfSenseError, ValueError) as exc:
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": False,
+                    "action": "error",
+                    "node_rule_id": target.node_rule_id,
+                    "error": str(exc),
+                }
+            )
+    return results
+
+
+async def detach_alias_targets(
+    runtime: Any,
+    db: AsyncSession,
+    alias: CentralAlias,
+    targets: list[CentralAliasTarget],
+    *,
+    old_name: str | None = None,
+    old_is_url: bool | None = None,
+    apply: bool = False,
+    dry_run: bool = False,
+) -> list[dict[str, Any]]:
+    """Remove deployed copies from nodes that are no longer targets."""
+    results: list[dict[str, Any]] = []
+    lookup_name = old_name or alias.name
+    is_url = bool(alias.spec.get("type") in URL_ALIAS_TYPES) if old_is_url is None else old_is_url
+    for target in targets:
+        node = await db.get(Node, target.node_id)
+        if node is None:
+            if not dry_run:
+                await db.delete(target)
+            continue
+        if dry_run:
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "action": "would_remove",
+                    "node_alias_id": target.node_alias_id,
+                    "error": None,
+                }
+            )
+            continue
+        try:
+            async with pfsense_client(runtime, node) as client:
+                items = await (client.get_url_aliases() if is_url else client.get_aliases())
+                existing = next(
+                    (
+                        a
+                        for a in items
+                        if str(a.get("name") or "").lower() == lookup_name.lower()
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    if is_url:
+                        await client.delete_url_alias(str(existing.get("name")))
+                    else:
+                        await client.delete_alias(int(existing.get("id")))
+                    if apply:
+                        await client.apply_firewall()
+            if target in alias.targets:
+                alias.targets.remove(target)
+            await db.delete(target)
+            await db.commit()
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "action": "removed",
+                    "node_alias_id": existing.get("id") if existing else None,
+                    "error": None,
+                }
+            )
+        except (PfSenseError, ValueError) as exc:
+            results.append(
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": False,
+                    "action": "error",
+                    "node_alias_id": target.node_alias_id,
+                    "error": str(exc),
+                }
+            )
+    return results
+
+
 async def rule_stats_for(
     runtime: Any, db: AsyncSession, rule: CentralRule
 ) -> dict[str, Any]:
@@ -603,13 +778,22 @@ async def update_rule(
         clean.pop("tracker", None)
         rule.spec = clean
         rule.revision = (rule.revision or 1) + 1
+    removed_targets: list[CentralRuleTarget] = []
     if target_node_ids is not None:
         nodes = await _select_nodes(db, target_node_ids)
+        wanted = {n.id for n in nodes}
+        removed_targets = [t for t in list(rule.targets) if t.node_id not in wanted]
     else:
         nodes = await _rule_nodes(db, rule)
     if not nodes:
         raise ValueError("У правила нет целевых узлов")
     results = await sync_rule(runtime, db, rule, nodes, dry_run=dry_run, apply=apply)
+    if removed_targets:
+        results.extend(
+            await detach_rule_targets(
+                runtime, db, rule, removed_targets, apply=apply, dry_run=dry_run
+            )
+        )
     if not dry_run:
         await db.commit()
     return results
@@ -664,6 +848,8 @@ async def update_alias(
     dry_run: bool = False,
     apply: bool = False,
 ) -> list[dict[str, Any]]:
+    old_name = alias.name
+    old_type = str((alias.spec or {}).get("type") or "")
     if spec is not None:
         merged = dict(alias.spec or {})
         merged.update(spec)
@@ -683,8 +869,11 @@ async def update_alias(
             raise ValueError(f"Централизованный алиас '{new_name}' уже существует")
         alias.name = new_name
     alias.revision = (alias.revision or 1) + 1
+    removed_targets: list[CentralAliasTarget] = []
     if target_node_ids is not None:
         nodes = await _select_nodes(db, target_node_ids)
+        wanted = {n.id for n in nodes}
+        removed_targets = [t for t in list(alias.targets) if t.node_id not in wanted]
     else:
         node_ids = [t.node_id for t in alias.targets]
         nodes = list(
@@ -692,7 +881,29 @@ async def update_alias(
         ) if node_ids else []
     if not nodes:
         raise ValueError("У алиаса нет целевых узлов")
-    results = await sync_alias(runtime, db, alias, nodes, dry_run=dry_run, apply=apply)
+    results = await sync_alias(
+        runtime,
+        db,
+        alias,
+        nodes,
+        dry_run=dry_run,
+        apply=apply,
+        old_name=old_name if old_name.lower() != alias.name.lower() else None,
+        old_is_url=old_type in URL_ALIAS_TYPES,
+    )
+    if removed_targets:
+        results.extend(
+            await detach_alias_targets(
+                runtime,
+                db,
+                alias,
+                removed_targets,
+                old_name=old_name,
+                old_is_url=old_type in URL_ALIAS_TYPES,
+                apply=apply,
+                dry_run=dry_run,
+            )
+        )
     if not dry_run:
         await db.commit()
     return results

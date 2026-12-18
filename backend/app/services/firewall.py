@@ -76,6 +76,12 @@ PORT_FORWARD_READ_ONLY = {
 RULE_TYPES = {"pass", "block", "reject"}
 IP_PROTOCOLS = {"inet", "inet6", "inet46"}
 ALIAS_TYPES = {"host", "network", "port"} | URL_ALIAS_TYPES
+# pfREST's FirewallRule.protocol enum. "any" is represented by omitting the
+# field on create (or null on update); it is accepted here as a user-friendly alias.
+RULE_PROTOCOLS = {
+    "tcp", "udp", "tcp/udp", "icmp", "esp", "ah", "gre", "ipv6",
+    "igmp", "pim", "ospf", "carp", "pfsync",
+}
 
 
 def _validate_rule_values(payload: dict[str, Any]) -> None:
@@ -87,6 +93,11 @@ def _validate_rule_values(payload: dict[str, Any]) -> None:
         payload["interface"] = [str(i) for i in payload["interface"]]
     if "ipprotocol" in payload and payload["ipprotocol"] not in IP_PROTOCOLS:
         raise ValueError("ipprotocol должен быть inet, inet6 или inet46")
+    if payload.get("protocol") not in (None, "", "any") and payload["protocol"] not in RULE_PROTOCOLS:
+        raise ValueError(
+            "protocol должен быть any, tcp, udp, tcp/udp, icmp, ipv6, esp, ah, gre, "
+            "igmp, pim, ospf, carp или pfsync"
+        )
     for key in ("source", "destination"):
         if key in payload and not isinstance(payload[key], str):
             raise ValueError(f"{key} должен быть строкой")
@@ -108,7 +119,6 @@ def sanitize_rule_payload(data: dict[str, Any], *, for_create: bool) -> dict[str
     if for_create:
         out.setdefault("type", "pass")
         out.setdefault("ipprotocol", "inet")
-        out.setdefault("protocol", "any")
         out.setdefault("source", "any")
         out.setdefault("destination", "any")
         out.setdefault("disabled", False)
@@ -118,6 +128,13 @@ def sanitize_rule_payload(data: dict[str, Any], *, for_create: bool) -> dict[str
         out.setdefault("tracker", int(time.time()))
         if "interface" not in out:
             raise ValueError("Необходимо указать interface")
+    # pfREST validates protocol against an enum that has no "any": omit it on
+    # create and send null on update to mean "any protocol".
+    if "protocol" in out and out["protocol"] in (None, "", "any"):
+        if for_create:
+            out.pop("protocol", None)
+        else:
+            out["protocol"] = None
     _validate_rule_values(out)
     return out
 
@@ -232,21 +249,22 @@ async def apply_with_backup(runtime: Any, db: Any, node: Any) -> dict[str, Any]:
     backup_id: int | None = None
     backup_created = False
     backup_error: str | None = None
-    try:
-        from .backups import create_backup
+    async with runtime.node_lock(node.id):
+        try:
+            from .backups import create_backup
 
-        backup, backup_created = await create_backup(
-            runtime,
-            db,
-            node,
-            source="pre-change",
-            note="Автоматический бэкап перед применением изменений фаервола",
-        )
-        backup_id = backup.id
-    except Exception as exc:  # noqa: BLE001 - backup must not block the change forever
-        backup_error = str(exc)
-        logger.warning("Pre-change backup failed for %s: %s", getattr(node, "name", node), exc)
-    result = await apply_firewall(runtime, node)
+            backup, backup_created = await create_backup(
+                runtime,
+                db,
+                node,
+                source="pre-change",
+                note="Автоматический бэкап конфигурации перед применением изменений фаервола",
+            )
+            backup_id = backup.id
+        except Exception as exc:  # noqa: BLE001 - backup must not block the change forever
+            backup_error = str(exc)
+            logger.warning("Pre-change backup failed for %s: %s", getattr(node, "name", node), exc)
+        result = await apply_firewall(runtime, node)
     return {
         "applied": result,
         "backup_id": backup_id,
@@ -270,12 +288,34 @@ async def list_aliases(runtime: Any, node: Any) -> list[dict[str, Any]]:
         return aliases
 
 
+async def ensure_alias_name_available(
+    client: Any, name: str, *, old_name: str | None = None
+) -> None:
+    """Reject creating/renaming an alias onto an existing alias of any type.
+
+    pfREST only knows host/network/port aliases, while URL-table aliases live in
+    config.xml. The PHP helper replaces an alias by name regardless of its type,
+    so without this check a URL alias could silently overwrite a regular alias.
+    """
+    wanted = name.strip().lower()
+    old = (old_name or "").strip().lower()
+    for existing in await client.get_aliases():
+        other = str(existing.get("name") or "").strip().lower()
+        if other == wanted and other != old:
+            raise ValueError(f"Алиас с именем '{name}' уже существует на узле")
+    for existing in await client.get_url_aliases():
+        other = str(existing.get("name") or "").strip().lower()
+        if other == wanted and other != old:
+            raise ValueError(f"Алиас с именем '{name}' уже существует на узле")
+
+
 async def create_alias(
     runtime: Any, node: Any, data: dict[str, Any], *, apply: bool = True
 ) -> dict[str, Any]:
     payload = sanitize_alias_payload(data, for_create=True)
     async with pfsense_client(runtime, node) as client:
         if payload.get("type") in URL_ALIAS_TYPES:
+            await ensure_alias_name_available(client, str(payload["name"]))
             alias = await client.apply_url_alias(payload)
         else:
             alias = await client.create_alias(payload)
@@ -309,6 +349,9 @@ async def update_alias(
                 raise ValueError(
                     "Смена типа URL-алиаса на host/network/port не поддерживается — удалите и создайте заново"
                 )
+            await ensure_alias_name_available(
+                client, str(spec["name"]), old_name=old_name
+            )
             alias = await client.apply_url_alias(spec, old_name=old_name)
         else:
             if payload.get("type") in URL_ALIAS_TYPES:
@@ -368,8 +411,8 @@ def sanitize_port_forward_payload(
         raise ValueError("protocol должен быть tcp, udp или tcp/udp")
     if "ipprotocol" in out and out["ipprotocol"] not in IP_PROTOCOLS:
         raise ValueError("ipprotocol должен быть inet, inet6 или inet46")
-    if "natreflection" in out and out["natreflection"] not in (None, "enable", "disable", "pfsync"):
-        raise ValueError("natreflection должен быть enable, disable, pfsync или null")
+    if "natreflection" in out and out["natreflection"] not in (None, "enable", "disable", "purenat"):
+        raise ValueError("natreflection должен быть enable, disable, purenat или null")
     for key in ("source", "source_port", "destination", "destination_port", "target", "local_port"):
         if key in out and out[key] is not None:
             if not isinstance(out[key], str):
