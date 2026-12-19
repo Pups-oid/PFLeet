@@ -1,5 +1,11 @@
 # Changelog
 
+## Beta 0.0.7 — 2026-12-19
+
+- Зафиксирован релизный процесс: каждый коммит с изменениями сопровождается подъёмом
+  версии (`backend/app/__init__.py`, `frontend/package.json`), записью в `CHANGELOG.md`,
+  тегом `vX.Y.Z-beta` и GitHub Release (prerelease).
+
 ## Beta 0.0.6 — 2026-12-19
 
 Исправления по ревью `PFLeet-review-8256243` (P0/P1/P2) и усиление безопасности.

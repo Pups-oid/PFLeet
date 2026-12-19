@@ -1,3 +1,3 @@
 """Pfleet backend application package."""
 
-__version__ = "0.0.6-beta"
+__version__ = "0.0.7-beta"

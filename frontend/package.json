@@ -1,7 +1,7 @@
 {
   "name": "pfleet-frontend",
   "private": true,
-  "version": "0.0.6-beta",
+  "version": "0.0.7-beta",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
