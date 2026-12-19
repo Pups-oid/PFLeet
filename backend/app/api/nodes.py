@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Alert, Backup, MetricSample, Node, User, utcnow
+from ..models import Alert, Backup, MetricSample, Node, SshHostKey, User, utcnow
 from ..pfsense import PfSenseError
 from ..services import updates as updates_service
 from ..services.audit import log_audit
@@ -575,3 +575,29 @@ async def system_update_node(
         ip_address=client_ip(request),
     )
     return {"ok": True, "data": result}
+
+
+@router.delete("/{node_id}/ssh-host-key")
+async def reset_ssh_host_key(
+    node_id: int,
+    request: Request,
+    current: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Forget the pinned SSH host key; the next SSH backup trusts the new key (TOFU)."""
+    node = await _get_node(db, node_id)
+    stored = await db.get(SshHostKey, node.id)
+    existed = stored is not None
+    if stored is not None:
+        await db.delete(stored)
+        await db.commit()
+    await log_audit(
+        db,
+        username=current.username,
+        user_id=current.id,
+        action="node.ssh_host_key.reset",
+        node_id=node.id,
+        details=f"host key reset (existed={existed})",
+        ip_address=client_ip(request),
+    )
+    return {"ok": True, "reset": existed}

@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import secrets
+import uuid
 from typing import Any
 
 from sqlalchemy import func, select
@@ -32,6 +33,10 @@ from ..pfsense.client import URL_ALIAS_TYPES
 from . import firewall as fw
 
 logger = logging.getLogger("pfleet.central")
+
+
+class CentralConflictError(ValueError):
+    """Ambiguous or foreign object on a node; the operation must not proceed there."""
 
 RULE_COMPARE_FIELDS = [
     "type", "interface", "ipprotocol", "protocol", "source", "source_port",
@@ -103,8 +108,9 @@ def alias_node_payload(alias: CentralAlias) -> dict[str, Any]:
 
 
 async def next_uid(db: AsyncSession, model: Any, prefix: str) -> str:
-    max_id = (await db.execute(select(func.max(model.id)))).scalar() or 0
-    return f"{prefix}-{int(max_id) + 1:06d}"
+    # Random, globally unique identifier; never reused after deletion and safe
+    # under concurrent creation (unlike MAX(id)+1).
+    return f"{prefix}-{uuid.uuid4().hex[:12].upper()}"
 
 
 def _rule_match(rule: CentralRule, node_rule: dict[str, Any]) -> bool:
@@ -114,6 +120,21 @@ def _rule_match(rule: CentralRule, node_rule: dict[str, Any]) -> bool:
     except (TypeError, ValueError):
         pass
     return str(node_rule.get("descr") or "").startswith(f"[{rule.uid}]")
+
+
+def _find_rule(rule: CentralRule, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
+    matched = [r for r in rules if _rule_match(rule, r)]
+    if len(matched) > 1:
+        details = ", ".join(
+            f"id={r.get('id')} tracker={r.get('tracker')} descr={r.get('descr')!r}"
+            for r in matched
+        )
+        raise CentralConflictError(
+            f"Конфликт правила [{rule.uid}]: на узле несколько правил соответствуют "
+            f"политике (tracker={rule.tracker} или префикс описания): {details}. "
+            "Устраните неоднозначность вручную."
+        )
+    return matched[0] if matched else None
 
 
 def _alias_match(alias: CentralAlias, node_alias: dict[str, Any]) -> bool:
@@ -199,7 +220,7 @@ async def sync_rule(
         try:
             async with pfsense_client(runtime, node) as client:
                 rules = await client.get_rules()
-                existing = next((r for r in rules if _rule_match(rule, r)), None)
+                existing = _find_rule(rule, rules)
                 if dry_run:
                     action = "would_update" if existing else "would_create"
                     if existing:
@@ -229,8 +250,9 @@ async def sync_rule(
                     node_rule_id = int(new_rule.get("id"))
                     actual_tracker = int(new_rule.get("tracker") or rule.tracker)
                     action = "created"
+                apply_info = None
                 if apply:
-                    await client.apply_firewall()
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             target.node_rule_id = node_rule_id
             target.tracker = actual_tracker
             target.sync_status = "synced"
@@ -247,6 +269,7 @@ async def sync_rule(
                     "action": action,
                     "node_rule_id": node_rule_id,
                     "tracker": actual_tracker,
+                    "apply": apply_info,
                     "error": None,
                 }
             )
@@ -260,7 +283,7 @@ async def sync_rule(
                     "node_id": node.id,
                     "node_name": node.name,
                     "ok": False,
-                    "action": "error",
+                    "action": "conflict" if isinstance(exc, CentralConflictError) else "error",
                     "node_rule_id": None,
                     "error": str(exc),
                 }
@@ -278,10 +301,13 @@ async def sync_alias(
     apply: bool = False,
     old_name: str | None = None,
     old_is_url: bool | None = None,
+    prior_node_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     payload = alias_node_payload(alias)
     is_url = alias.spec.get("type") in URL_ALIAS_TYPES
+    renaming = bool(old_name and old_name.lower() != str(payload["name"]).lower())
+    deleting_url = is_url if old_is_url is None else old_is_url
     for node in nodes:
         created_target = False
         target = (
@@ -292,6 +318,10 @@ async def sync_alias(
                 )
             )
         ).scalars().first()
+        existing_target = target is not None
+        was_managed = (
+            node.id in prior_node_ids if prior_node_ids is not None else existing_target
+        )
         if target is None:
             if not dry_run:
                 target = CentralAliasTarget(alias_id=alias.id, node_id=node.id, sync_status="pending")
@@ -299,34 +329,99 @@ async def sync_alias(
                 created_target = True
         try:
             async with pfsense_client(runtime, node) as client:
-                if is_url:
-                    await fw.ensure_alias_name_available(
-                        client,
-                        str(payload["name"]),
-                        old_name=old_name or str(payload["name"]),
-                    )
-                    aliases = await client.get_url_aliases()
-                else:
-                    aliases = await client.get_aliases()
+                aliases = await (
+                    client.get_url_aliases() if is_url else client.get_aliases()
+                )
                 existing = next((a for a in aliases if _alias_match(alias, a)), None)
+
+                # The previous name is removed only on nodes where this central
+                # alias was already managed, and only after verifying ownership
+                # of the local object (never on a newly added node).
+                previous = None
+                if renaming and was_managed:
+                    if deleting_url == is_url:
+                        old_items = aliases
+                    else:
+                        old_items = await (
+                            client.get_url_aliases() if deleting_url else client.get_aliases()
+                        )
+                    previous = next(
+                        (
+                            a
+                            for a in old_items
+                            if str(a.get("name") or "").lower() == old_name.lower()
+                        ),
+                        None,
+                    )
+                    if (
+                        previous is not None
+                        and not deleting_url
+                        and target is not None
+                        and target.node_alias_id is not None
+                    ):
+                        try:
+                            owned = int(previous.get("id")) == int(target.node_alias_id)
+                        except (TypeError, ValueError):
+                            owned = False
+                        if not owned:
+                            raise CentralConflictError(
+                                f"Конфликт: локальный алиас '{old_name}' на узле {node.name} "
+                                f"не совпадает с привязанным к Pfleet объектом "
+                                f"(id {previous.get('id')} != {target.node_alias_id}); "
+                                "удаление старого имени отменено."
+                            )
+
+                # Do not silently take over an alias that already exists on a node
+                # where this central alias was not managed before.
+                if existing is not None:
+                    if not was_managed and not existing_target:
+                        raise CentralConflictError(
+                            f"Конфликт: алиас '{alias.name}' уже существует на узле "
+                            f"{node.name} и не управляется Pfleet; переименуйте локальный "
+                            "алиас или выберите другое имя."
+                        )
+                    if renaming:
+                        owned_retry = False
+                        if not is_url and target is not None and target.node_alias_id is not None:
+                            try:
+                                owned_retry = int(existing.get("id")) == int(target.node_alias_id)
+                            except (TypeError, ValueError):
+                                owned_retry = False
+                        if previous is not None:
+                            raise CentralConflictError(
+                                f"Конфликт переименования алиаса на узле {node.name}: "
+                                f"одновременно существуют '{old_name}' и '{alias.name}'. "
+                                "Устраните конфликт вручную."
+                            )
+                        if not is_url and not owned_retry:
+                            raise CentralConflictError(
+                                f"Конфликт: алиас '{alias.name}' уже существует на узле "
+                                f"{node.name} и не принадлежит Pfleet."
+                            )
+
                 if dry_run:
-                    action = "would_update" if existing else "would_create"
-                    if existing:
+                    if renaming and previous is not None:
+                        action = "would_rename"
+                    else:
+                        action = "would_update" if existing else "would_create"
+                    if existing and not renaming:
                         left, right = _normalize_for_compare(
                             ALIAS_COMPARE_FIELDS, payload, existing
                         )
                         if left == right:
                             action = "unchanged"
-                    results.append(
-                        {
-                            "node_id": node.id,
-                            "node_name": node.name,
-                            "ok": True,
-                            "action": action,
-                            "node_alias_id": existing.get("id") if existing else None,
-                            "error": None,
-                        }
-                    )
+                    item = {
+                        "node_id": node.id,
+                        "node_name": node.name,
+                        "ok": True,
+                        "action": action,
+                        "node_alias_id": existing.get("id") if existing else None,
+                        "error": None,
+                    }
+                    if action == "would_rename":
+                        item["renamed_from"] = old_name
+                        item["would_delete"] = old_name
+                    results.append(item)
                     continue
                 if existing is not None:
                     if is_url:
@@ -344,29 +439,18 @@ async def sync_alias(
                         created = await client.create_alias(payload)
                         node_alias_id = int(created.get("id"))
                     action = "created"
-                # Rename: remove the previous alias name from the node after the
-                # new definition has been written, before a single apply.
-                if old_name and old_name.lower() != str(payload["name"]).lower():
-                    deleting_url = is_url if old_is_url is None else old_is_url
+                # Rename: remove the old alias only after the new name has been
+                # written, only on a previously managed node and only if the old
+                # object was verified as owned by this central alias.
+                if renaming and was_managed and previous is not None:
                     if deleting_url:
-                        old_items = await client.get_url_aliases()
+                        await client.delete_url_alias(str(previous.get("name")))
                     else:
-                        old_items = await client.get_aliases()
-                    previous = next(
-                        (
-                            a
-                            for a in old_items
-                            if str(a.get("name") or "").lower() == old_name.lower()
-                        ),
-                        None,
-                    )
-                    if previous is not None:
-                        if deleting_url:
-                            await client.delete_url_alias(str(previous.get("name")))
-                        else:
-                            await client.delete_alias(int(previous.get("id")))
+                        await client.delete_alias(int(previous.get("id")))
+                    action = "renamed"
+                apply_info = None
                 if apply:
-                    await client.apply_firewall()
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             target.node_alias_id = node_alias_id
             target.sync_status = "synced"
             target.last_action = action
@@ -381,6 +465,8 @@ async def sync_alias(
                     "ok": True,
                     "action": action,
                     "node_alias_id": node_alias_id,
+                    "renamed_from": old_name if action == "renamed" else None,
+                    "apply": apply_info,
                     "error": None,
                 }
             )
@@ -394,7 +480,7 @@ async def sync_alias(
                     "node_id": node.id,
                     "node_name": node.name,
                     "ok": False,
-                    "action": "error",
+                    "action": "conflict" if isinstance(exc, CentralConflictError) else "error",
                     "node_alias_id": None,
                     "error": str(exc),
                 }
@@ -422,7 +508,7 @@ async def check_rule_drift(
         try:
             async with pfsense_client(runtime, node) as client:
                 rules = await client.get_rules()
-            existing = next((r for r in rules if _rule_match(rule, r)), None)
+            existing = _find_rule(rule, rules)
             if existing is None:
                 item["state"] = "missing"
             else:
@@ -435,6 +521,9 @@ async def check_rule_drift(
                 item["state"] = "drifted" if diff else "in_sync"
                 item["diff"] = diff
                 item["node_rule_id"] = existing.get("id")
+        except CentralConflictError as exc:
+            item["state"] = "conflict"
+            item["error"] = str(exc)
         except (PfSenseError, ValueError) as exc:
             item["error"] = str(exc)
         result.append(item)
@@ -494,17 +583,34 @@ async def delete_rule_from_targets(
         try:
             async with pfsense_client(runtime, node) as client:
                 rules = await client.get_rules()
-                existing = next((r for r in rules if _rule_match(rule, r)), None)
+                existing = _find_rule(rule, rules)
                 if existing is not None:
                     await client.delete_rule(int(existing.get("id")))
-                    if apply:
-                        await client.apply_firewall()
+                apply_info = None
+                if apply:
+                    # Also on retry when the object is already gone: pending
+                    # firewall changes from the previous attempt still need apply.
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             results.append(
-                {"node_id": node.id, "node_name": node.name, "ok": True, "deleted": existing is not None, "error": None}
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "deleted": existing is not None,
+                    "apply": apply_info,
+                    "error": None,
+                }
             )
         except (PfSenseError, ValueError) as exc:
             results.append(
-                {"node_id": node.id, "node_name": node.name, "ok": False, "deleted": False, "error": str(exc)}
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": False,
+                    "deleted": False,
+                    "action": "conflict" if isinstance(exc, CentralConflictError) else "error",
+                    "error": str(exc),
+                }
             )
     return results
 
@@ -529,10 +635,18 @@ async def delete_alias_from_targets(
                         await client.delete_url_alias(str(existing.get("name")))
                     else:
                         await client.delete_alias(int(existing.get("id")))
-                    if apply:
-                        await client.apply_firewall()
+                apply_info = None
+                if apply:
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             results.append(
-                {"node_id": node.id, "node_name": node.name, "ok": True, "deleted": existing is not None, "error": None}
+                {
+                    "node_id": node.id,
+                    "node_name": node.name,
+                    "ok": True,
+                    "deleted": existing is not None,
+                    "apply": apply_info,
+                    "error": None,
+                }
             )
         except (PfSenseError, ValueError) as exc:
             results.append(
@@ -573,11 +687,12 @@ async def detach_rule_targets(
         try:
             async with pfsense_client(runtime, node) as client:
                 rules = await client.get_rules()
-                existing = next((r for r in rules if _rule_match(rule, r)), None)
+                existing = _find_rule(rule, rules)
                 if existing is not None:
                     await client.delete_rule(int(existing.get("id")))
-                    if apply:
-                        await client.apply_firewall()
+                apply_info = None
+                if apply:
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             if target in rule.targets:
                 rule.targets.remove(target)
             await db.delete(target)
@@ -589,6 +704,7 @@ async def detach_rule_targets(
                     "ok": True,
                     "action": "removed",
                     "node_rule_id": existing.get("id") if existing else None,
+                    "apply": apply_info,
                     "error": None,
                 }
             )
@@ -650,13 +766,25 @@ async def detach_alias_targets(
                     ),
                     None,
                 )
+                if (
+                    existing is not None
+                    and not is_url
+                    and target.node_alias_id is not None
+                    and int(existing.get("id")) != int(target.node_alias_id)
+                ):
+                    raise CentralConflictError(
+                        f"Конфликт: локальный алиас '{lookup_name}' на узле {node.name} "
+                        f"не принадлежит Pfleet (id {existing.get('id')} != "
+                        f"{target.node_alias_id}); удаление отменено."
+                    )
                 if existing is not None:
                     if is_url:
                         await client.delete_url_alias(str(existing.get("name")))
                     else:
                         await client.delete_alias(int(existing.get("id")))
-                    if apply:
-                        await client.apply_firewall()
+                apply_info = None
+                if apply:
+                    apply_info = await fw.apply_client_with_backup(runtime, db, node, client)
             if target in alias.targets:
                 alias.targets.remove(target)
             await db.delete(target)
@@ -668,6 +796,7 @@ async def detach_alias_targets(
                     "ok": True,
                     "action": "removed",
                     "node_alias_id": existing.get("id") if existing else None,
+                    "apply": apply_info,
                     "error": None,
                 }
             )
@@ -677,7 +806,7 @@ async def detach_alias_targets(
                     "node_id": node.id,
                     "node_name": node.name,
                     "ok": False,
-                    "action": "error",
+                    "action": "conflict" if isinstance(exc, CentralConflictError) else "error",
                     "node_alias_id": target.node_alias_id,
                     "error": str(exc),
                 }
@@ -827,7 +956,9 @@ async def create_alias(
     if not dry_run:
         db.add(alias)
         await db.flush()
-    results = await sync_alias(runtime, db, alias, nodes, dry_run=dry_run, apply=apply)
+    results = await sync_alias(
+        runtime, db, alias, nodes, dry_run=dry_run, apply=apply, prior_node_ids=set()
+    )
     if dry_run:
         await db.rollback()
         alias.id = 0
@@ -850,6 +981,9 @@ async def update_alias(
 ) -> list[dict[str, Any]]:
     old_name = alias.name
     old_type = str((alias.spec or {}).get("type") or "")
+    # Nodes that were already targets before this update own the old alias name.
+    # A node added by this very update must never have its local alias deleted.
+    prior_node_ids = {t.node_id for t in alias.targets}
     if spec is not None:
         merged = dict(alias.spec or {})
         merged.update(spec)
@@ -890,6 +1024,7 @@ async def update_alias(
         apply=apply,
         old_name=old_name if old_name.lower() != alias.name.lower() else None,
         old_is_url=old_type in URL_ALIAS_TYPES,
+        prior_node_ids=prior_node_ids,
     )
     if removed_targets:
         results.extend(

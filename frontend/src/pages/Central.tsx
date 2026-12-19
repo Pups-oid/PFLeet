@@ -21,6 +21,9 @@ const ACTION_CLASS: Record<string, string> = {
   unchanged: "badge-gray",
   would_create: "badge-amber",
   would_update: "badge-amber",
+  would_rename: "badge-amber",
+  renamed: "badge-blue",
+  conflict: "badge-red",
   error: "badge-red",
 };
 
@@ -86,7 +89,7 @@ function DriftModal({
                         ? "badge-green"
                         : d.state === "missing"
                         ? "badge-red"
-                        : d.state === "drifted"
+                        : d.state === "drifted" || d.state === "conflict"
                         ? "badge-amber"
                         : "badge-gray"
                     }`}

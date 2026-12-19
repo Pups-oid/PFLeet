@@ -244,33 +244,52 @@ async def apply_firewall(runtime: Any, node: Any) -> dict[str, Any]:
         return await _apply(client)
 
 
-async def apply_with_backup(runtime: Any, db: Any, node: Any) -> dict[str, Any]:
-    """Create a best-effort pre-change config backup and apply firewall changes."""
+async def _pre_change_backup(runtime: Any, db: Any, node: Any) -> tuple[int | None, bool, str | None]:
     backup_id: int | None = None
     backup_created = False
     backup_error: str | None = None
-    async with runtime.node_lock(node.id):
-        try:
-            from .backups import create_backup
+    try:
+        from .backups import create_backup
 
-            backup, backup_created = await create_backup(
-                runtime,
-                db,
-                node,
-                source="pre-change",
-                note="Автоматический бэкап конфигурации перед применением изменений фаервола",
-            )
-            backup_id = backup.id
-        except Exception as exc:  # noqa: BLE001 - backup must not block the change forever
-            backup_error = str(exc)
-            logger.warning("Pre-change backup failed for %s: %s", getattr(node, "name", node), exc)
-        result = await apply_firewall(runtime, node)
+        backup, backup_created = await create_backup(
+            runtime,
+            db,
+            node,
+            source="pre-change",
+            note="Автоматический бэкап конфигурации перед применением изменений фаервола",
+        )
+        backup_id = backup.id
+    except Exception as exc:  # noqa: BLE001 - backup must not block the change forever
+        backup_error = str(exc)
+        logger.warning("Pre-change backup failed for %s: %s", getattr(node, "name", node), exc)
+    return backup_id, backup_created, backup_error
+
+
+def _apply_result(result: Any, backup_id: int | None, backup_created: bool, backup_error: str | None) -> dict[str, Any]:
     return {
-        "applied": result,
+        "applied": result if isinstance(result, dict) else {},
         "backup_id": backup_id,
         "backup_created": backup_created,
         "backup_error": backup_error,
     }
+
+
+async def apply_with_backup(runtime: Any, db: Any, node: Any) -> dict[str, Any]:
+    """Create a best-effort pre-change config backup and apply firewall changes."""
+    async with runtime.node_lock(node.id):
+        backup_id, backup_created, backup_error = await _pre_change_backup(runtime, db, node)
+        result = await apply_firewall(runtime, node)
+    return _apply_result(result, backup_id, backup_created, backup_error)
+
+
+async def apply_client_with_backup(
+    runtime: Any, db: Any, node: Any, client: Any
+) -> dict[str, Any]:
+    """Same as apply_with_backup, but reuses an already-open pfSense client."""
+    async with runtime.node_lock(node.id):
+        backup_id, backup_created, backup_error = await _pre_change_backup(runtime, db, node)
+        result = await _apply(client)
+    return _apply_result(result, backup_id, backup_created, backup_error)
 
 
 async def get_apply_status(runtime: Any, node: Any) -> dict[str, Any]:

@@ -117,6 +117,20 @@ def _alias_out(alias: CentralAlias, nodes: dict[int, Node]) -> dict[str, Any]:
     return central.serialize_alias(alias, targets)
 
 
+def _results_brief(results: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for result in results:
+        if result.get("ok"):
+            action = result.get("action") or ("deleted" if result.get("deleted") else "ok")
+            parts.append(f"{result.get('node_name')}: {action}")
+        else:
+            parts.append(
+                f"{result.get('node_name')}: {result.get('action') or 'error'} "
+                f"({result.get('error') or 'unknown error'})"
+            )
+    return "; ".join(parts)
+
+
 @router.get("/rules")
 async def list_rules(
     _: User = Depends(get_current_user),
@@ -240,6 +254,14 @@ async def delete_rule(
     results = await central.delete_rule_from_targets(
         get_runtime(request), db, rule, apply=apply
     )
+    await log_audit(
+        db,
+        username=current.username,
+        user_id=current.id,
+        action="central.rule.delete",
+        details=f"{rule.uid}; {_results_brief(results)}",
+        ip_address=client_ip(request),
+    )
     if not all(r.get("ok") for r in results):
         # Keep the central record when at least one node could not be cleaned up
         # so the operator can retry instead of losing track of an orphaned rule.
@@ -255,14 +277,6 @@ async def delete_rule(
     await db.commit()
     await verification.forget_object(
         runtime, db, verification.CENTRAL_RULE, uid, target_nodes
-    )
-    await log_audit(
-        db,
-        username=current.username,
-        user_id=current.id,
-        action="central.rule.delete",
-        details=f"{uid}; nodes={[r['node_name'] for r in results]}",
-        ip_address=client_ip(request),
     )
     return {"ok": True, "results": results}
 
@@ -442,6 +456,14 @@ async def delete_alias(
     results = await central.delete_alias_from_targets(
         get_runtime(request), db, alias, apply=apply
     )
+    await log_audit(
+        db,
+        username=current.username,
+        user_id=current.id,
+        action="central.alias.delete",
+        details=f"{alias.uid} {alias.name}; {_results_brief(results)}",
+        ip_address=client_ip(request),
+    )
     if not all(r.get("ok") for r in results):
         return {"ok": False, "results": results}
     uid = alias.uid
@@ -455,14 +477,6 @@ async def delete_alias(
     await db.commit()
     await verification.forget_object(
         runtime, db, verification.CENTRAL_ALIAS, uid, target_nodes
-    )
-    await log_audit(
-        db,
-        username=current.username,
-        user_id=current.id,
-        action="central.alias.delete",
-        details=f"{uid}; nodes={[r['node_name'] for r in results]}",
-        ip_address=client_ip(request),
     )
     return {"ok": True, "results": results}
 
@@ -484,8 +498,15 @@ async def sync_alias(
             raise HTTPException(status_code=400, detail=str(exc))
     else:
         nodes = [n for n in [await db.get(Node, t.node_id) for t in alias.targets] if n is not None]
+    prior_node_ids = {t.node_id for t in alias.targets}
     results = await central.sync_alias(
-        get_runtime(request), db, alias, nodes, dry_run=body.dry_run, apply=body.apply
+        get_runtime(request),
+        db,
+        alias,
+        nodes,
+        dry_run=body.dry_run,
+        apply=body.apply,
+        prior_node_ids=prior_node_ids,
     )
     if not body.dry_run:
         await log_audit(

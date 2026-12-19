@@ -21,13 +21,17 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/pfleet.db"
 
     # Security
-    # If empty/unset, the app generates an ephemeral random key at startup
-    # (tokens/encrypted data then do not survive a restart). Set SECRET_KEY in production.
+    # If SECRET_KEY is empty/unset, a random key is generated once and persisted to
+    # SECRET_KEY_FILE (or next to the SQLite database) so encrypted data survives restarts.
+    # In production set SECRET_KEY explicitly and back it up separately.
     secret_key: str | None = None
+    secret_key_file: str | None = None
     fernet_key: str | None = None
     access_token_expire_minutes: int = 720
     admin_username: str = "admin"
     admin_password: str = "admin"
+    # Explicit one-time rotation of the existing admin password from ADMIN_PASSWORD.
+    admin_password_force_reset: bool = False
     expose_api_docs: bool = True
 
     # CORS (comma-separated origins)

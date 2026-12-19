@@ -310,10 +310,11 @@ async def verify_node(
                 error = f"Не удалось получить правила узла: {rules_error or 'нет данных'}"
             else:
                 if item["central"] is not None:
-                    actual = next(
-                        (r for r in rules_list if central._rule_match(item["central"], r)),
-                        None,
-                    )
+                    try:
+                        actual = central._find_rule(item["central"], rules_list)
+                    except central.CentralConflictError as exc:
+                        error = str(exc)
+                        actual = None
                 else:
                     try:
                         wanted_id = int(str(object_key).split(":", 1)[1])
