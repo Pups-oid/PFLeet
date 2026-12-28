@@ -19,6 +19,7 @@ services:
       BACKUP_RETENTION: ${BACKUP_RETENTION:-30}
       METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-7}
       PFSENSE_TIMEOUT_SECONDS: ${PFSENSE_TIMEOUT_SECONDS:-15}
+      PROVISIONING_ROLLBACK_SECONDS: ${PROVISIONING_ROLLBACK_SECONDS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ENVIRONMENT: ${ENVIRONMENT:-production}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost}
@@ -27,12 +28,12 @@ services:
       - pfleet-data:/data
     expose:
       - "8000"
-    depends_on:
-      mock-pfsense:
-        condition: service_healthy
 
   mock-pfsense:
+    # Demo only! This service is built and started only when the "demo" Compose
+    # profile is enabled (COMPOSE_PROFILES=demo or --profile demo).
     build: ./backend
+    profiles: ["demo"]
     restart: unless-stopped
     command: ["uvicorn", "app.mock_pfsense:app", "--host", "0.0.0.0", "--port", "8100"]
     expose:

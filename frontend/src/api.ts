@@ -196,4 +196,18 @@ export const Api = {
 
   networkVlans: () => api("/network/vlans"),
   networkRoutes: () => api("/network/routes"),
+
+  provisioningOptions: () => api("/provisioning/options"),
+  provisioningSessions: () => api("/provisioning/sessions"),
+  provisioningSession: (id: number) => api(`/provisioning/sessions/${id}`),
+  createProvisioningSession: (data: any) =>
+    api("/provisioning/sessions", { method: "POST", body: data }),
+  discoverProvisioningSession: (id: number) =>
+    api(`/provisioning/sessions/${id}/discover`, { method: "POST" }),
+  executeProvisioningSession: (id: number, data: any) =>
+    api(`/provisioning/sessions/${id}/execute`, { method: "POST", body: data }),
+  confirmProvisioningSession: (id: number) =>
+    api(`/provisioning/sessions/${id}/confirm`, { method: "POST" }),
+  rollbackProvisioningSession: (id: number) =>
+    api(`/provisioning/sessions/${id}/rollback`, { method: "POST" }),
 };

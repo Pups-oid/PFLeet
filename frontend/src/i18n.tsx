@@ -410,6 +410,7 @@ const dict: Record<string, { ru: string; en: string }> = {
   noIssues: { ru: "Проблем и расхождений нет", en: "No issues or drift" },
   ok: { ru: "ok", en: "ok" },
   verification: { ru: "Верификация", en: "Verification" },
+  provisioning: { ru: "Инициализация", en: "Provisioning" },
   verificationHint: {
     ru: "Проверка фактической установки и применения правил и алиасов на узлах.",
     en: "Post-install verification of rules and aliases actually present and applied on nodes.",

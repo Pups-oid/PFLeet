@@ -2,7 +2,7 @@
 
 Краткая «память проекта» для разработчиков и AI-агентов. Полная документация — `README.md`,
 отчёт о пентесте — `docs/PENTEST_REPORT.md`, история версий — `CHANGELOG.md`.
-Текущая версия — **Beta 0.0.7**.
+Текущая версия — **Beta 0.0.8**.
 
 ### Релизный процесс (обязательно)
 
@@ -38,6 +38,12 @@ docker compose up -d --build
 - UI: `https://localhost` (или `PFLEET_SITE_ADDRESS`), порты хоста — `PFLEET_HTTPS_PORT` / `PFLEET_HTTP_PORT`
 - API/Swagger: `https://<host>/api/docs` (отключается `EXPOSE_API_DOCS=false`)
 - backend (8000) и mock-pfsense (8100) наружу не публикуются — только внутри compose-сети
+- **mock-pfsense — только для демо**: сервис имеет `profiles: ["demo"]`. При `COMPOSE_PROFILES=` (пусто)
+  в `.env` команда `docker compose up -d --build` собирает и запускает только `backend` и `frontend`,
+  mock-контейнер даже не компилируется. Для демо: `COMPOSE_PROFILES=demo`, `DEMO_MODE=true`,
+  `ENVIRONMENT=development` и `docker compose up -d --build` (или `docker compose --profile demo up -d --build`
+  при тех же значениях в `.env`).
+  `backend` не имеет `depends_on` на mock, поэтому без профиля запуск не блокируется.
 - `DEMO_MODE` в compose по умолчанию `false`: в продакшене с `ENVIRONMENT=production` слабый
   `ADMIN_PASSWORD` останавливает запуск. Демо — явно `DEMO_MODE=true` и `ENVIRONMENT=development`
   (или демо-пароль): создаются `operator/operator`, `viewer/viewer` и два узла на мок-сервер.
@@ -71,20 +77,23 @@ backend/app/
   database.py      Runtime: engine/session_factory, SecretBox
   models.py        User, Node, MetricSample, Backup, Alert, NotificationChannel, AuditLog,
                    CentralRule/Target, CentralAlias/Target, RuleStat, FirewallLogState,
-                   AuthLogState, LogCursor, PackageConfig, VerificationResult, VerificationRun
+                   AuthLogState, LogCursor, PackageConfig, VerificationResult, VerificationRun,
+                   SshHostKey, ProvisioningSession
   security.py      PBKDF2-пароли, JWT HS256, Fernet SecretBox
-  mock_pfsense.py  мок pfREST v2 (2 узла по X-API-Key: mock-core-key / mock-edge-key)
+  mock_pfsense.py  мок pfREST v2 (mock-core-key, mock-edge-key + mock-bare-key для мастера;
+                   только Compose-профиль demo / локальный запуск)
   pfsense/client.py  async-клиент pfREST + URL-алиасы/настройка пакетов через command_prompt
   pfsense/ssh.py     SSH-фолбэк чтения config.xml
   services/        nodes, monitor, backups, firewall, updates, alerts, scheduler, seed,
                    serializers, rule_stats, auth_logs, log_cursor, packages, remote_logging,
-                   hygiene, network_inventory, central, verification
+                   hygiene, network_inventory, central, verification, provisioning
   api/             auth, users, nodes, firewall, backups, vpn, alerts, channels, audit,
-                   dashboard, central, packages, hygiene, logging, network, verification, deps
+                   dashboard, central, packages, hygiene, logging, network, verification,
+                   provisioning, deps
 frontend/src/
   App.tsx, api.ts, types.ts, i18n.tsx, ui.tsx, styles.css
   pages/ Dashboard, Nodes, NodeDetail, Firewall, Backups, Alerts, Admin, Central, Packages,
-         Hygiene, Logging, Network, Verification, NodeSelector, Login
+         Hygiene, Logging, Network, Verification, Provisioning, NodeSelector, Login
 frontend/Caddyfile  HTTPS, SPA, reverse_proxy /api/*
 scripts/           preview_gateway.py, smoke_preview.py, security_audit.py
 docs/              PENTEST_REPORT.md, OpenAPI pfREST
@@ -154,6 +163,53 @@ pfREST `/firewall/alias` поддерживает только `host/network/por
   аутентификация не выполняется, создаётся critical-оповещение `ssh_host_key_mismatch` и
   аудит `ssh.host_key_mismatch`. Сброс: `DELETE /api/nodes/{id}/ssh-host-key` (admin).
 
+### Инициализация узлов (Provisioning Wizard, Beta 0.0.8)
+
+- Только **admin**: UI «Инициализация» (`frontend/src/pages/Provisioning.tsx`), API `/api/provisioning/*`
+  (`api/provisioning.py`), оркестратор `services/provisioning.py`, модель `ProvisioningSession`.
+- Шаги: `preflight` → `install_pfrest` → `api_access` → `rotate_admin` → `identity` → `dns` →
+  `interfaces` → `management_vlan` → `dhcp` → (`awaiting_confirm`) → `firewall` → `firewall_apply` →
+  `acceptance`. Шаги и события хранятся в JSON сессии; пароли/API-ключ/снимок отката — Fernet-encrypted.
+- `mode=mock`: перед сессией `POST /api/v2/mock/reset_bare` сбрасывает `mock-bare-key`; мастер работает
+  с ним через HTTP (в тестах — `httpx.ASGITransport`). Демо-узлы `mock-core-key`/`mock-edge-key` не затрагиваются.
+  В mock генерируется отдельный API-ключ (`mock-key-*`), добавляемый в `STATES`; сервисный пользователь
+  `pfleet-automation`, пароль admin меняется с `pfsense` на сгенерированный.
+- `mode=real`: SSH bootstrap через asyncssh (TOFU fingerprint в `session.ssh_host_fingerprint`), установка
+  `pkg-static add https://github.com/pfrest/pfSense-pkg-RESTAPI/releases/latest/download/pfSense-{base}-pkg-RESTAPI.pkg`,
+  Basic API `/auth/jwt` и `/user`, `POST /auth/key`, затем pfREST с полученным ключом. **На реальном pfSense не проверялось.**
+- **DNS pfSense** (`_step_dns`): `PATCH /system/dns` (`dnsserver`, `dnslocalhost` None/local/remote,
+  `dnsallowoverride`), `PATCH /services/dns_resolver/settings` (`enable`, `dnssec`, `forwarding`),
+  `POST /services/dns_resolver/apply`. Валидация: IP, max 10 серверов, `remote`/forwarding требуют серверы.
+  В UI раздел «3. DNS самого pfSense»; в отчёт приёмки входят `system_dns` и `dns_resolver`.
+- IP интерфейсов: список `{interface: <if>, type: none|static|dhcp, ip_cidr, gateway, descr}`; `static`
+  парсится в `ipaddr/subnet`, отправляется `PATCH /interface` + `POST /interface/apply`.
+- Management VLAN: `mgmt_vlan {enabled, parent_if (hwif или if), tag 1..4094, ip_cidr, gateway, descr}` →
+  `POST /interface/vlan {"if": parent_hwif,"tag","descr"}`. Mock автосоздаёт назначенный `optN` и возвращает
+  `assigned_if`; real ищет назначенный интерфейс по `assigned_if`/`ifname`/`descr` и, если не найден, падает
+  с понятной ошибкой (назначение VLAN интерфейсу на реальном pfSense через pfREST не гарантировано).
+- DHCP: `{enabled, interface, range_from, range_to, gateway, domain, dnsserver[], defaultleasetime, maxleasetime}`;
+  обновляет существующий сервер по `interface` или создаёт новый, затем `POST /services/dhcp_server/apply`.
+- Правила: `baseline_rules` — встроенные (`allow_lan_icmp`, `allow_lan_dns` по умолчанию true;
+  `block_wan_ssh`, `block_wan_web` по умолчанию false); `central_rule_ids`/`central_alias_ids` — выбранные
+  существующие центральные политики (UI по умолчанию выбирает все). Алиасы синхронизируются через
+  `central.sync_alias(..., prior_node_ids=set())`, правила через `central.sync_rule`; базовые создаются
+  `client.create_rule` (block/reject наверх, pass вниз). Apply — `fw.apply_with_backup` (pre-change бэкап).
+- **Таймер отката**: снимок берётся после `api_access` и ДО `rotate_admin`/`identity`/сети (mock — экспорт
+  состояния `/mock/snapshot`, real — `config.xml`). После `dhcp` статус `awaiting_confirm`, deadline
+  `utcnow()+rollback_seconds` (10..3600, default `PROVISIONING_ROLLBACK_SECONDS=300`). Подтверждение —
+  `POST /confirm` (останавливает таймер, включает узел, раскатывает правила, приёмка). Истечение таймера
+  проверяется scheduler-циклом (`provisioning.expire_overdue_sessions`) и при GET/list сессий. Откат mock:
+  `POST /mock/restore` из зашифрованного снимка, созданный Node удаляется, статус `rolled_back`. Real:
+  авто-восстановление невозможно → `rollback_failed` + снимок config.xml для ручного восстановления.
+- Приёмка (`report.checks`): `node_registered`, `api`, `pfrest_package`, `restapi_settings`,
+  `admin_password_rotated` (старый пароль отклонён через `/auth/jwt`), `admin_password_works`, `identity`,
+  `system_dns`, `dns_resolver`, `interfaces_ip`, `mgmt_vlan`, `dhcp`, `firewall_rules`, `firewall_applied`,
+  `policy_verification`. Итог `overall=passed/failed`; статусы сессии: created/discovered/running/
+  awaiting_confirm/completed/acceptance_failed/rolled_back/rollback_failed/failed.
+- Smoke локально: backend с `DATABASE_URL=sqlite+aiosqlite:///...`, `DEMO_MODE=true`, `MOCK_PFSENSE_URL=http://127.0.0.1:8100`,
+  `PROVISIONING_ROLLBACK_SECONDS=180`; mock на 8100; `scripts/preview_gateway.py` на 9999. Mock-мастер
+  сбрасывает `mock-bare-key` при каждой новой сессии — не запускать несколько mock-сессий одновременно.
+
 ### Пакеты и Zabbix
 
 - Каталог/установка/удаление через `/system/package(s)`.
@@ -212,8 +268,9 @@ pfREST `/firewall/alias` поддерживает только `host/network/por
 
 ## Тесты и проверки
 
-- `backend/tests` — 48 тестов (pytest-asyncio, мок pfREST через `httpx.ASGITransport`),
-  включая `test_verification.py`, `test_hardening.py` и `test_review_fixes.py`. Версии Python-зависимостей
+- `backend/tests` — 52 теста (pytest-asyncio, мок pfREST через `httpx.ASGITransport`),
+  включая `test_verification.py`, `test_hardening.py`, `test_review_fixes.py` и `test_provisioning.py`.
+  Версии Python-зависимостей
   запинены в `requirements*.txt`.
   В тестах не используется `tmp_path` pytest (в Windows-песочнице удаление каталогов ломается) —
   своя фикстура `workdir` в `conftest.py`.
@@ -236,12 +293,15 @@ pfREST `/firewall/alias` поддерживает только `host/network/por
 
 ## Текущее состояние / что дальше
 
-Сделано (Beta 0.0.7): мониторинг, бэкапы/diff, firewall/алиасы/NAT (ручной Apply), VPN,
+Сделано (Beta 0.0.8): мониторинг, бэкапы/diff, firewall/алиасы/NAT (ручной Apply), VPN,
 обновления/пакеты, алерты и каналы, аудит (включая авторизации узлов), централизованные
 правила/алиасы (dry-run, drift, синхронизация, URL-таблицы), статистика правил, пакеты/Zabbix-
 профили, удалённое логирование, проверки best practices, read-only VLAN/маршруты, HTTPS/Caddy,
 центр верификации политик, hardening по пентесту (в т.ч. привязка JWT к версии пароля,
-доверенные прокси, запиненные зависимости), исправления по ревью 8256243 (P0/P1/P2): демо-профиль
+доверенные прокси, запиненные зависимости), исправления по ревью 8256243 (P0/P1/P2), мастер
+инициализации «голого» pfSense (SSH/bootstrap, pfREST, служебный API-доступ, смена пароля admin,
+имя узла/hostname, DNS pfSense и Unbound, IP интерфейсов, management VLAN, DHCP, выбор базовых и
+центральных правил/алиасов, таймер отката, приёмка с отчётом), mock только в профиле demo: демо-профиль
 и сильный пароль в продакшене, персистентный ключ шифрования, безопасное переименование алиасов,
 TOFU для SSH-ключей, повтор Apply после сбоя, конфликты правил, аудит частичных удалений,
 случайные UID.

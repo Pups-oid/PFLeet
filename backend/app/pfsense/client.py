@@ -459,6 +459,109 @@ class PfSenseClient:
             raise PfSenseError("Ответ pfSense не похож на config.xml")
         return output
 
+    # ------------------------------------------------------------------ provisioning helpers
+
+    async def get_interface_configs(self) -> list[dict[str, Any]]:
+        data = await self._get("/interfaces")
+        return data if isinstance(data, list) else []
+
+    async def update_interface_config(self, interface_id: int, data: dict[str, Any]) -> Any:
+        return await self._patch("/interface", {"id": interface_id, **data})
+
+    async def apply_interfaces(self) -> Any:
+        return await self._post("/interface/apply", {})
+
+    async def create_vlan(self, data: dict[str, Any]) -> dict[str, Any]:
+        return await self._post("/interface/vlan", data) or {}
+
+    async def get_dhcp_servers(self) -> list[dict[str, Any]]:
+        data = await self._get("/services/dhcp_server")
+        return data if isinstance(data, list) else []
+
+    async def update_dhcp_server(self, server_id: int, data: dict[str, Any]) -> Any:
+        return await self._patch("/services/dhcp_server", {"id": server_id, **data})
+
+    async def create_dhcp_server(self, data: dict[str, Any]) -> Any:
+        return await self._post("/services/dhcp_server", data)
+
+    async def apply_dhcp_server(self) -> Any:
+        return await self._post("/services/dhcp_server/apply", {})
+
+    async def update_hostname(self, hostname: str, domain: str) -> Any:
+        return await self._patch("/system/hostname", {"hostname": hostname, "domain": domain})
+
+    async def get_hostname(self) -> dict[str, Any]:
+        data = await self._get("/system/hostname")
+        return data if isinstance(data, dict) else {}
+
+    async def get_system_dns(self) -> dict[str, Any]:
+        data = await self._get("/system/dns")
+        return data if isinstance(data, dict) else {}
+
+    async def update_system_dns(self, data: dict[str, Any]) -> Any:
+        return await self._patch("/system/dns", data)
+
+    async def get_dns_resolver_settings(self) -> dict[str, Any]:
+        data = await self._get("/services/dns_resolver/settings")
+        return data if isinstance(data, dict) else {}
+
+    async def update_dns_resolver_settings(self, data: dict[str, Any]) -> Any:
+        return await self._patch("/services/dns_resolver/settings", data)
+
+    async def apply_dns_resolver(self) -> Any:
+        return await self._post("/services/dns_resolver/apply", {})
+
+    async def get_users(self) -> list[dict[str, Any]]:
+        data = await self._get("/users")
+        return data if isinstance(data, list) else []
+
+    async def create_user(self, data: dict[str, Any]) -> Any:
+        return await self._post("/user", data)
+
+    async def update_user(self, user_id: int, data: dict[str, Any]) -> Any:
+        return await self._patch("/user", {"id": user_id, **data})
+
+    async def get_restapi_settings(self) -> dict[str, Any]:
+        data = await self._get("/system/restapi/settings")
+        return data if isinstance(data, dict) else {}
+
+    async def update_restapi_settings(self, data: dict[str, Any]) -> Any:
+        return await self._patch("/system/restapi/settings", data)
+
+
+async def create_pfrest_api_key(
+    base_url: str,
+    username: str,
+    password: str,
+    *,
+    descr: str = "Pfleet automation",
+    verify_tls: bool = False,
+    timeout: float = 15.0,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> str:
+    """Create a pfREST API key using HTTP Basic auth (bootstrap credentials)."""
+    url = base_url.rstrip("/") + API_PREFIX + "/auth/key"
+    async with httpx.AsyncClient(
+        verify=verify_tls, timeout=timeout, transport=transport, auth=(username, password)
+    ) as http:
+        try:
+            resp = await http.post(url, json={"descr": descr, "username": username})
+        except httpx.HTTPError as exc:
+            raise PfSenseError(f"Не удалось создать API-ключ pfREST: {exc}") from exc
+        if resp.status_code >= 400:
+            raise PfSenseError(
+                f"pfREST отказал в создании API-ключа (HTTP {resp.status_code})", status_code=resp.status_code
+            )
+        try:
+            body = resp.json()
+        except ValueError as exc:
+            raise PfSenseError("Некорректный ответ pfREST при создании API-ключа") from exc
+        data = body.get("data") if isinstance(body, dict) else None
+        key = data.get("key") if isinstance(data, dict) else None
+        if not key:
+            raise PfSenseError("pfREST не вернул API-ключ")
+        return str(key)
+
 
 @asynccontextmanager
 async def pfsense_client(runtime: Any, node: Any) -> AsyncIterator[PfSenseClient]:

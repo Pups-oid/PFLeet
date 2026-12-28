@@ -1,6 +1,6 @@
 # Pfleet — централизованное управление парком pfSense
 
-**Текущая версия: Beta 0.0.7** — см. [CHANGELOG.md](CHANGELOG.md).
+**Текущая версия: Beta 0.0.8** — см. [CHANGELOG.md](CHANGELOG.md).
 
 Pfleet — веб-сервис для управления несколькими межсетевыми экранами pfSense через REST API.
 Он собирает инвентарь и метрики узлов, хранит резервные копии `config.xml` с diff,
@@ -32,7 +32,8 @@ Pfleet — веб-сервис для управления нескольким�
 | **Каналы уведомлений** | Webhook (JSON), Telegram (bot API), Email (SMTP/STARTTLS/SSL). Секреты шифруются и не возвращаются в API; тестовая отправка. |
 | **Безопасность и аудит** | Локальные пользователи, JWT (HS256), роли **admin / operator / viewer**, PBKDF2-хэши паролей, шифрование секретов (Fernet), журнал аудита всех действий, защита последнего администратора, защита от перебора паролей, HTTPS с HSTS и security-заголовками. В журнал аудита также попадают **входы на узлы pfSense** (SSH/WebGUI): кто, когда, с какого IP, успешно/неуспешно. |
 | **Интерфейс** | React SPA на русском и английском (переключатель RU/EN), тёмная тема, адаптивная вёрстка. |
-| **Демо-режим** | Встроенный мок pfSense REST API v2 с двумя виртуальными узлами (2.7.2 и 2.7.1): правила, алиасы, NAT, VPN, пакеты, config.xml. |
+| **Инициализация «голого» pfSense (Beta 0.0.8)** | Пошаговый мастер только для администратора: bootstrap SSH или демо-mock, установка pfREST, служебный пользователь `pfleet-automation` и API-ключ, смена стандартного пароля admin, имя узла/hostname, DNS pfSense (системные серверы, поведение DNS, DNS Resolver/Unbound, DNSSEC, forwarding), IP на интерфейсах (static/DHCP), management VLAN с выбором parent-интерфейса, DHCP-сервер, раскатка выбранных базовых и центральных правил/алиасов, Apply с pre-change бэкапом, приёмка узла с отчётом PASS/FAIL/WARN и таймер автоматического отката. |
+| **Демо-режим** | Встроенный мок pfSense REST API v2 (только Compose-профиль `demo`): два демо-узла (2.7.2 и 2.7.1) и отдельный «голый» виртуальный узел для мастера инициализации: правила, алиасы, NAT, VPN, пакеты, интерфейсы/VLAN/DHCP/DNS, config.xml. |
 
 ---
 
@@ -45,6 +46,10 @@ cp .env.example .env
 # отредактируйте SECRET_KEY и ADMIN_PASSWORD
 docker compose up -d --build
 ```
+
+По умолчанию (`.env.example`: `COMPOSE_PROFILES=` пусто, `DEMO_MODE=false`) собираются и
+запускаются **только `backend` и `frontend` (Caddy)**. Встроенный mock pfSense входит в
+профиль Compose `demo` и в продакшене не собирается и не запускается.
 
 После запуска:
 
@@ -63,11 +68,20 @@ PFLEET_SITE_ADDRESS=pfleet.example.com
 Порты публикации на хосте настраиваются `PFLEET_HTTPS_PORT` / `PFLEET_HTTP_PORT` (по умолчанию `443`/`80`).
 Для собственного/корпоративного сертификата можно смонтировать свой `Caddyfile` с директивой `tls`.
 
-Демо-режим: в `.env` задайте `DEMO_MODE=true` и `ENVIRONMENT=development` (или оставьте `ADMIN_PASSWORD=admin`
-только для демо). Тогда создаются пользователи `admin`/`admin`, `operator`/`operator`, `viewer`/`viewer`
-и два демо-узла, направленных на мок-сервер.
+Демо-режим (mock pfSense): в `.env` задайте `COMPOSE_PROFILES=demo`, `DEMO_MODE=true`,
+`ENVIRONMENT=development` и для локального демо `ADMIN_PASSWORD=admin`. Тогда вместе с
+`backend` и `frontend` собирается и запускается контейнер `mock-pfsense`, создаются
+пользователи `admin`/`admin`, `operator`/`operator`, `viewer`/`viewer` и два демо-узла
+на мок-сервер. Вместо записи `COMPOSE_PROFILES=demo` в `.env` профиль можно включить флагом
+при запуске (переменные `DEMO_MODE`/`ENVIRONMENT`/`ADMIN_PASSWORD` всё равно должны быть заданы):
 
-Продакшен: `DEMO_MODE=false`, `ENVIRONMENT=production`, сильный `ADMIN_PASSWORD` (и по возможности `SECRET_KEY`).
+```bash
+docker compose --profile demo up -d --build
+```
+
+Остановить демо-стенд и удалить контейнеры: `docker compose --profile demo down`.
+
+Продакшен: `COMPOSE_PROFILES=` (пусто), `DEMO_MODE=false`, `ENVIRONMENT=production`, сильный `ADMIN_PASSWORD` (и по возможности `SECRET_KEY`).
 Слабый/стандартный пароль администратора остановит запуск. При переходе существующей базы с демо-режима на
 продакшен демо-учётные записи с паролями по умолчанию автоматически деактивируются, а `ADMIN_PASSWORD`
 применяется к администратору, если у него всё ещё был стандартный пароль (либо однократно с
@@ -315,6 +329,68 @@ runtime-подтверждение из счётчиков `RuleStat` (hits/byte
 API: `GET /api/verification/summary`, `GET /api/verification/results`,
 `GET /api/verification/history`, `POST /api/verification/run` (`{"node_id": 1}` или `{}` для всех узлов).
 
+## Инициализация нового узла (Provisioning Wizard)
+
+Раздел **Инициализация** доступен только администратору (`admin`). Мастер проводит «голый» pfSense от
+bootstrap-доступа до принятого узла в Pfleet.
+
+### Режимы
+
+- **mock** — встроенный виртуальный «голый» узел демо-стенда (`mock-bare-key`, только при включённом
+  Compose-профиле `demo` или локальном запуске mock): полный сквозной сценарий без реального оборудования.
+- **real** — реальный pfSense: на узле предварительно включите SSH и используйте bootstrap-пользователя
+  (`admin` с временным паролем). Мастер подключается по SSH (TOFU fingerprint ключа хоста), читает версию,
+  устанавливает pfREST (`pkg-static add` для сборки под вашу версию), затем работает через pfREST API.
+  **На физическом pfSense сценарий ещё не проверялся** — первый прогон выполняйте на тестовом устройстве.
+
+### Шаги мастера
+
+1. **Подключение и имя узла.** Обязательное уникальное имя узла в Pfleet; для real — SSH-хост/порт/пользователь/
+   bootstrap-пароль и URL pfREST. Таймер отката по умолчанию `PROVISIONING_ROLLBACK_SECONDS` (300 с), можно
+   переопределить на сессию (10–3600 с).
+2. **Обнаружение.** Версия pfSense, платформа, серийный номер, интерфейсы (физический порт, назначение, текущие
+   IP), DHCP-серверы, наличие pfREST. Для mock узел каждый раз сбрасывается в заводское состояние.
+3. **Инициализация.** Установка pfREST → создание служебного пользователя `pfleet-automation` и API-ключа
+   (сохраняется в Fernet-хранилище) → замена стандартного пароля `admin` на сгенерированный сложный (старый
+   пароль проверяется на отказ) → hostname/домен pfSense и регистрация узла в Pfleet (до приёмки отключён).
+4. **DNS самого pfSense.** Системные DNS-серверы (IPv4/IPv6, до 10 адресов), поведение `dnslocalhost`
+   (`auto` / только локальный резолвер / только удалённые DNS), переопределение DNS по DHCP на WAN,
+   DNS Resolver (Unbound): включение, DNSSEC validation, forwarding mode. Валидируются IP, режим `remote`
+   и forwarding требуют хотя бы один DNS-сервер. Применение через `/api/v2/system/dns`,
+   `/api/v2/services/dns_resolver/settings` и `/api/v2/services/dns_resolver/apply`.
+5. **IP на интерфейсах.** Для каждого обнаруженного интерфейса: не менять / статический IPv4 CIDR (со шлюзом) /
+   DHCP. Изменения применяются через `/api/v2/interface` и `/api/v2/interface/apply`.
+6. **Management VLAN.** Выбор физического интерфейса-носителя (parent), VLAN tag 1–4094, IP/CIDR, шлюз, описание.
+   VLAN создаётся через `/api/v2/interface/vlan`, назначается свободному `optN`, получает IP и применяется.
+   На реальном pfSense автоматическое назначение VLAN интерфейсу через pfREST требуется проверить.
+7. **DHCP-сервер.** Интерфейс (LAN или созданный management `optN`), диапазон start–end (одна /24 подсеть),
+   шлюз, домен, DNS-серверы, lease time; создание/обновление и apply.
+8. **Таймер отката (dead-man switch).** Перед изменением сети сохраняется зашифрованный снимок:
+   для mock — всё состояние виртуального узла, для real — `config.xml`. После применения сети и DHCP сессия
+   переходит в `awaiting_confirm`; администратор должен проверить доступность узла по новым адресам и нажать
+   «Узел доступен — подтвердить и продолжить» до истечения таймера. Иначе (или по кнопке «Откатить сейчас»):
+   - **mock:** состояние узла восстанавливается из снимка, созданный узел удаляется из Pfleet, статус `rolled_back`;
+   - **real:** автоматическое восстановление `config.xml` через pfREST невозможно; сессия получает
+     `rollback_failed`, зашифрованный снимок и инструкция сохраняются — восстановление вручную через WebGUI/консоль.
+9. **Раскатка правил через выбор.** Базовые стандартные правила отмечены по умолчанию (разрешить ICMP из LAN,
+   разрешить DNS из LAN TCP/UDP 53; блокировка SSH 22 и WebGUI 443 на WAN — опционально). Отдельно чекбоксами
+   выбираются существующие **центральные правила и алиасы Pfleet** (по умолчанию все), которые нужно раскатать
+   на новый узел. Алиасы и центральные правила синхронизируются, базовые правила создаются на узле.
+10. **Apply и приёмка.** Применение фаервола с pre-change бэкапом (`source="pre-change"`), затем отчёт приёмки:
+    API/pfREST, смена пароля admin (старый отклонён, новый работает), hostname/домен, системные DNS и DNS Resolver,
+    IP интерфейсов, management VLAN, DHCP, наличие выбранных правил/алиасов, статус apply, постановка в центр
+    верификации. Каждый пункт — PASS/FAIL/WARN. При FAIL статус `acceptance_failed`; при успехе узел включается
+    (`enabled=true`) и статус становится `completed`. Сгенерированные пароли/API-ключ показываются только
+    администратору в карточке сессии.
+
+Состояния сессии: `created` → `discovered` → `running` → `awaiting_confirm` → `completed` / `acceptance_failed` /
+`rolled_back` / `rollback_failed` / `failed`. Все действия (создание, обнаружение, запуск, подтверждение, откат)
+пишутся в журнал аудита; события шагов и журнал сессии отображаются в UI.
+
+API (все только admin): `GET /api/provisioning/options`, `GET/POST /api/provisioning/sessions`,
+`GET /api/provisioning/sessions/{id}`, `POST .../{id}/discover`, `POST .../{id}/execute`,
+`POST .../{id}/confirm`, `POST .../{id}/rollback`.
+
 ## Роли
 
 | Действие | viewer | operator | admin |
@@ -398,6 +474,7 @@ SSH-фолбэк, каналы уведомлений, обновления и �
 | `BACKUP_RETENTION` | `30` | Число хранимых копий по умолчанию. |
 | `METRICS_RETENTION_DAYS` | `7` | Хранение метрик. |
 | `PFSENSE_TIMEOUT_SECONDS` | `15` | Таймаут запросов к pfSense. |
+| `PROVISIONING_ROLLBACK_SECONDS` | `300` | Таймер автоматического отката мастера инициализации после сетевых изменений (по умолчанию; можно переопределить на сессию). |
 | `VERIFICATION_INTERVAL_SECONDS` | `300` | Период фоновой проверки установки правил и алиасов на узлах. |
 | `VERIFICATION_STALE_SECONDS` | `900` | Через сколько секунд результат проверки считается устаревшим. |
 | `VERIFICATION_HISTORY_DAYS` | `30` | Сколько дней хранить историю запусков проверки. |
@@ -433,6 +510,7 @@ SSH-фолбэк, каналы уведомлений, обновления и �
 | Hygiene | `GET /api/hygiene/summary`, `GET /api/hygiene/nodes/{id}` |
 | Remote logging | `GET/POST /api/central/remote-logging` |
 | Network | `GET /api/network/vlans`, `GET /api/network/routes` |
+| Provisioning (admin) | `GET /api/provisioning/options`, `GET/POST /api/provisioning/sessions`, `GET /api/provisioning/sessions/{id}`, `POST .../{id}/discover`, `POST .../{id}/execute`, `POST .../{id}/confirm`, `POST .../{id}/rollback` |
 
 ---
 
@@ -460,11 +538,11 @@ pfleet/
 │   │   ├── database.py        # Runtime: engine/session
 │   │   ├── models.py          # ORM-модели
 │   │   ├── security.py        # JWT, PBKDF2, Fernet
-│   │   ├── mock_pfsense.py    # мок pfREST v2 (2 узла)
+│   │   ├── mock_pfsense.py    # мок pfREST v2 (2 демо-узла + «голый» узел мастера; профиль demo)
 │   │   ├── pfsense/           # клиент pfREST, SSH-фолбэк
-│   │   ├── services/          # мониторинг, бэкапы, firewall, алерты, планировщик
+│   │   ├── services/          # мониторинг, бэкапы, firewall, алерты, планировщик, provisioning
 │   │   └── api/               # REST-роутеры
-│   ├── tests/                 # pytest (40 тестов)
+│   ├── tests/                 # pytest (52 теста)
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── frontend/                  # React + Vite + TS (RU/EN), Caddy в Docker
@@ -492,7 +570,8 @@ pfleet/
 - Добавление узла задаёт произвольный URL pfSense (оператор может направить backend на внутренний хост — SSRF по дизайну). Ограничьте egress-доступ backend контейнера сетями управления pfSense; при необходимости ограничьте регистрацию узлов ролью admin.
 - Настройка пакетов через command prompt требует высоких привилегий API-ключа; проверяйте профили на тестовом pfSense.
 - Статистика правил и аудит авторизаций зависят от наличия логов на узле и привилегий чтения `/status/logs/*`.
-- VLAN и статические маршруты доступны в режиме read-only (инвентарь, конфликты, drift); создание и изменение VLAN/маршрутов через Pfleet пока не выполняются.
+- VLAN и статические маршруты в разделе «Сеть» доступны в режиме read-only (инвентарь, конфликты, drift). Создание management VLAN и настройка IP/DHCP доступны только в мастере инициализации нового узла.
+- Мастер инициализации: установка pfREST по SSH и `pkg-static add` скачивает пакет с GitHub (нужен интернет на pfSense или заранее установленный pfREST); автооткат после истечения таймера полностью реализован для mock, на реальном pfSense сохраняется только зашифрованный снимок `config.xml` для ручного восстановления.
 
 ---
 

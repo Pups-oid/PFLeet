@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     verification_interval_seconds: int = 300
     verification_stale_seconds: int = 900
     verification_history_days: int = 30
+    # Provisioning wizard: dead-man rollback timer after network changes (seconds, 0 disables)
+    provisioning_rollback_seconds: int = 300
 
     # Demo mode: seed two nodes pointing to the bundled mock pfSense server
     demo_mode: bool = False

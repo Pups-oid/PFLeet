@@ -16,6 +16,7 @@ import base64
 import json
 import math
 import random
+import secrets
 import time
 from typing import Any
 
@@ -637,10 +638,117 @@ def _seed_edge() -> dict[str, Any]:
     }
 
 
+def _seed_bare() -> dict[str, Any]:
+    """A minimal, freshly-installed pfSense used by the provisioning wizard demo."""
+    state = _seed_core()
+    state.update(
+        {
+            "hostname": "pfsense",
+            "domain": "home.arpa",
+            "serial": "MOCK-BARE-0001",
+            "version": {
+                "version": "2.7.2-RELEASE",
+                "base": "2.7.2",
+                "patch": "0",
+                "buildtime": "2023-12-01 22:02:00",
+            },
+            "interfaces": [
+                _iface("wan", "WAN", "igb0", "00:08:a2:0c:bb:01", "192.0.2.10", 24, "192.0.2.1"),
+                _iface("lan", "LAN", "igb1", "00:08:a2:0c:bb:02", "192.168.1.1", 24),
+                _iface("opt1", "", "igb2", "00:08:a2:0c:bb:03", "", 24),
+                _iface("opt2", "", "igb3", "00:08:a2:0c:bb:04", "", 24),
+            ],
+            "vlans": [],
+            "static_routes": [],
+            "gateways": [],
+            "services": [
+                {"name": "dhcpd", "action": "dhcpd", "description": "DHCP Server", "enabled": True, "status": True},
+                {"name": "sshd", "action": "sshd", "description": "Secure Shell Server", "enabled": True, "status": True},
+            ],
+            "carp": {},
+            "ipsec": [],
+            "ovpn_servers": [],
+            "ovpn_clients": [],
+            "wg_tunnels": [],
+            "wg_peers": [],
+            "rules": [
+                _rule(
+                    interface=["lan"],
+                    source="lan",
+                    destination="any",
+                    descr="Default allow LAN to any rule",
+                    tracker=1700000100,
+                )
+            ],
+            "aliases": [],
+            "url_aliases": [],
+            "port_forwards": [],
+            "installed": {},
+            "package_configs": {},
+            "firewall_logs": [],
+            "auth_logs": [],
+            "users": {
+                "admin": {
+                    "password": "pfsense",
+                    "descr": "Administrator",
+                    "priv": ["WebCfg - All pages"],
+                }
+            },
+            "restapi_settings": {
+                "enabled": True,
+                "keep_backup": True,
+                "login_protection": True,
+                "auth_methods": ["key"],
+                "jwt_exp": 3600,
+            },
+            "system_dns": {
+                "dnsallowoverride": True,
+                "dnslocalhost": None,
+                "dnsserver": [],
+            },
+            "dns_resolver": {
+                "enable": True,
+                "port": "53",
+                "dnssec": True,
+                "forwarding": False,
+                "regdhcp": True,
+                "regdhcpstatic": True,
+                "regovpnclients": True,
+            },
+            "pfrest_installed": False,
+            "interface_configs": [
+                {"id": 0, "if": "wan", "ifname": "igb0", "enable": True, "descr": "WAN", "typev4": "dhcp", "ipaddr": "", "subnet": "24", "gateway": ""},
+                {"id": 1, "if": "lan", "ifname": "igb1", "enable": True, "descr": "LAN", "typev4": "static", "ipaddr": "192.168.1.1", "subnet": "24", "gateway": ""},
+                {"id": 2, "if": "opt1", "ifname": "igb2", "enable": False, "descr": "", "typev4": "none", "ipaddr": "", "subnet": "", "gateway": ""},
+                {"id": 3, "if": "opt2", "ifname": "igb3", "enable": False, "descr": "", "typev4": "none", "ipaddr": "", "subnet": "", "gateway": ""},
+            ],
+            "dhcp_servers": [
+                {
+                    "id": 0,
+                    "interface": "lan",
+                    "enable": True,
+                    "range_from": "192.168.1.100",
+                    "range_to": "192.168.1.200",
+                    "gateway": "192.168.1.1",
+                    "domain": "home.arpa",
+                    "defaultleasetime": 86400,
+                    "maxleasetime": 86400,
+                    "dnsserver": [],
+                }
+            ],
+            "interfaces_applied": True,
+            "dhcp_applied": True,
+            "applied": True,
+        }
+    )
+    return state
+
+
 def build_initial_states() -> dict[str, dict[str, Any]]:
     return {
         "mock-core-key": _seed_core(),
         "mock-edge-key": _seed_edge(),
+        "mock-bare-key": _seed_bare(),
     }
 
 
@@ -1444,6 +1552,395 @@ async def command_prompt(request: Request, state: dict[str, Any] = Depends(get_s
             "result_code": 0,
         }
     )
+
+
+# --------------------------------------------------------------------------- provisioning wizard mock API
+
+
+def _ensure_prov_fields(state: dict[str, Any]) -> None:
+    state.setdefault(
+        "users",
+        {"admin": {"password": "pfsense", "descr": "Administrator", "priv": ["WebCfg - All pages"]}},
+    )
+    state.setdefault(
+        "restapi_settings",
+        {"enabled": True, "keep_backup": True, "login_protection": True, "auth_methods": ["key"]},
+    )
+    if "interface_configs" not in state:
+        configs = []
+        for idx, iface in enumerate(state.get("interfaces", [])):
+            configs.append(
+                {
+                    "id": idx,
+                    "if": iface.get("name", f"opt{idx}"),
+                    "ifname": iface.get("hwif", ""),
+                    "enable": bool(iface.get("enable", True)),
+                    "descr": iface.get("descr", ""),
+                    "typev4": "static",
+                    "ipaddr": iface.get("ipaddr", ""),
+                    "subnet": iface.get("subnet", "24"),
+                    "gateway": iface.get("gateway", ""),
+                }
+            )
+        state["interface_configs"] = configs
+    state.setdefault("pfrest_installed", True)
+    state.setdefault("users_applied", True)
+
+
+def _state_from_basic(request: Request) -> dict[str, Any]:
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("basic "):
+        raise HTTPException(status_code=401, detail="Basic authentication required")
+    try:
+        decoded = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8")
+        username, password = decoded.split(":", 1)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid basic credentials")
+    seen: set[int] = set()
+    for state in list(STATES.values()):
+        if id(state) in seen:
+            continue
+        seen.add(id(state))
+        # Only states that explicitly carry provisionable users participate in
+        # Basic auth. The seeded demo nodes (core/edge) are API-key only and must
+        # not accept the bootstrap admin/pfsense credentials.
+        if "users" not in state:
+            continue
+        user = state.get("users", {}).get(username)
+        if user and str(user.get("password")) == password and not user.get("disabled"):
+            return state
+    raise HTTPException(status_code=401, detail="Authentication failed")
+
+
+@app.post("/api/v2/auth/jwt")
+async def auth_jwt(request: Request) -> JSONResponse:
+    _state_from_basic(request)
+    return _ok({"token": "mock-jwt-token"})
+
+
+@app.post("/api/v2/auth/key")
+async def auth_create_key(request: Request) -> JSONResponse:
+    state = _state_from_basic(request)
+    body = await _read_json(request) or {}
+    username = str(body.get("username") or "admin")
+    if username not in state.get("users", {}):
+        raise HTTPException(status_code=404, detail=f"User {username} not found")
+    key = "mock-key-" + secrets.token_hex(12)
+    STATES[key] = state
+    state.setdefault("api_keys", {})[key] = {
+        "username": username,
+        "descr": body.get("descr", ""),
+    }
+    return _ok({"key": key, "username": username, "descr": body.get("descr", "")})
+
+
+@app.get("/api/v2/users")
+async def list_users(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    data = []
+    for idx, (name, info) in enumerate(state["users"].items()):
+        data.append(
+            {
+                "id": idx,
+                "name": name,
+                "descr": info.get("descr", ""),
+                "disabled": bool(info.get("disabled", False)),
+                "scope": info.get("scope", "user"),
+                "priv": list(info.get("priv", [])),
+            }
+        )
+    return _ok(data)
+
+
+@app.patch("/api/v2/user")
+async def patch_user(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    names = list(state["users"].keys())
+    try:
+        uid = int(body.get("id"))
+        name = names[uid]
+    except (TypeError, ValueError, IndexError):
+        raise HTTPException(status_code=404, detail="User not found")
+    info = state["users"][name]
+    for field in ("password", "descr", "disabled", "priv"):
+        if field in body and body[field] is not None:
+            info[field] = body[field]
+    return _ok({"id": uid, "name": name, "descr": info.get("descr", "")})
+
+
+@app.post("/api/v2/user")
+async def create_user(request: Request) -> JSONResponse:
+    x_key = request.headers.get("x-api-key")
+    if x_key:
+        state = STATES.get(x_key)
+        if state is None:
+            raise HTTPException(status_code=401, detail="Authentication failed: invalid API key")
+    else:
+        state = _state_from_basic(request)
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    name = body.get("name")
+    password = body.get("password")
+    if not name or not password:
+        raise HTTPException(status_code=422, detail="Fields 'name' and 'password' are required")
+    if name in state["users"]:
+        raise HTTPException(status_code=409, detail=f"User {name} already exists")
+    state["users"][str(name)] = {
+        "password": str(password),
+        "descr": str(body.get("descr") or "Pfleet automation"),
+        "priv": list(body.get("priv") or ["WebCfg - All pages"]),
+    }
+    idx = list(state["users"]).index(str(name))
+    return _ok({"id": idx, "name": name})
+
+
+@app.get("/api/v2/system/restapi/settings")
+async def get_restapi_settings(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    return _ok(dict(state["restapi_settings"]))
+
+
+@app.patch("/api/v2/system/restapi/settings")
+async def patch_restapi_settings(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    for key, value in body.items():
+        if key != "id":
+            state["restapi_settings"][key] = value
+    return _ok(dict(state["restapi_settings"]))
+
+
+@app.get("/api/v2/interfaces")
+async def list_interface_configs(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    return _ok([{"id": i, **copy.deepcopy(cfg)} for i, cfg in enumerate(state["interface_configs"])])
+
+
+@app.patch("/api/v2/interface")
+async def patch_interface_config(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    try:
+        idx = int(body.get("id"))
+        cfg = state["interface_configs"][idx]
+    except (TypeError, ValueError, IndexError):
+        raise HTTPException(status_code=404, detail="Interface not found")
+    for key, value in body.items():
+        if key != "id" and value is not None:
+            cfg[key] = value
+    # keep status interface in sync
+    for status_iface in state.get("interfaces", []):
+        if status_iface.get("name") == cfg.get("if"):
+            status_iface["ipaddr"] = cfg.get("ipaddr", "")
+            status_iface["subnet"] = cfg.get("subnet", "")
+            status_iface["gateway"] = cfg.get("gateway", "")
+            status_iface["descr"] = cfg.get("descr", "")
+            status_iface["enable"] = bool(cfg.get("enable", True))
+            status_iface["status"] = "up" if cfg.get("enable") else "down"
+    state["interfaces_applied"] = False
+    return _ok({"id": idx, **copy.deepcopy(cfg)})
+
+
+@app.post("/api/v2/interface/apply")
+async def apply_interfaces(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    state["interfaces_applied"] = True
+    return _ok({"applied": True, "pending_interfaces": []})
+
+
+@app.post("/api/v2/interface/vlan")
+async def create_vlan(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    parent = str(body.get("if") or "").strip()
+    try:
+        tag = int(body.get("tag"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Field 'tag' must be an integer")
+    if not parent or not 1 <= tag <= 4094:
+        raise HTTPException(status_code=422, detail="Invalid parent interface or VLAN tag")
+    parent_cfg = next(
+        (c for c in state["interface_configs"] if c.get("ifname") == parent or c.get("if") == parent),
+        None,
+    )
+    if parent_cfg is None:
+        raise HTTPException(status_code=404, detail=f"Parent interface {parent} not found")
+    vlanif = f"{parent_cfg.get('ifname')}.{tag}"
+    if any(v.get("vlanif") == vlanif or (v.get("if") == parent_cfg.get("ifname") and int(v.get("tag", 0)) == tag) for v in state["vlans"]):
+        raise HTTPException(status_code=409, detail=f"VLAN {tag} already exists on {parent}")
+    entry = {
+        "if": parent_cfg.get("ifname"),
+        "tag": tag,
+        "vlanif": vlanif,
+        "pcp": int(body.get("pcp") or 0),
+        "descr": str(body.get("descr") or ""),
+    }
+    state["vlans"].append(entry)
+    # Simulate automatic interface assignment (optN) so IP config can be applied.
+    existing_names = {c.get("if") for c in state["interface_configs"]}
+    new_name = next(f"opt{n}" for n in range(1, 100) if f"opt{n}" not in existing_names)
+    cfg = {
+        "id": len(state["interface_configs"]),
+        "if": new_name,
+        "ifname": vlanif,
+        "enable": True,
+        "descr": entry["descr"] or f"VLAN {tag}",
+        "typev4": "none",
+        "ipaddr": "",
+        "subnet": "",
+        "gateway": "",
+    }
+    state["interface_configs"].append(cfg)
+    state["interfaces"].append(
+        _iface(new_name, cfg["descr"], vlanif, "00:08:a2:0c:cc:%02x" % (tag % 255), "", 24)
+    )
+    return _ok({"id": len(state["vlans"]) - 1, **entry, "assigned_if": new_name})
+
+
+@app.get("/api/v2/services/dhcp_server")
+async def list_dhcp_servers(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    return _ok([{"id": i, **copy.deepcopy(s)} for i, s in enumerate(state.get("dhcp_servers", []))])
+
+
+@app.patch("/api/v2/services/dhcp_server")
+async def patch_dhcp_server(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    body = await _read_json(request) or {}
+    servers = state.setdefault("dhcp_servers", [])
+    try:
+        idx = int(body.get("id"))
+        server = servers[idx]
+    except (TypeError, ValueError, IndexError):
+        raise HTTPException(status_code=404, detail="DHCP server not found")
+    for key, value in body.items():
+        if key != "id" and value is not None:
+            server[key] = value
+    state["dhcp_applied"] = False
+    return _ok({"id": idx, **copy.deepcopy(server)})
+
+
+@app.post("/api/v2/services/dhcp_server")
+async def create_dhcp_server(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    body = await _read_json(request) or {}
+    interface = str(body.get("interface") or "")
+    if not interface:
+        raise HTTPException(status_code=422, detail="Field 'interface' is required")
+    servers = state.setdefault("dhcp_servers", [])
+    if any(s.get("interface") == interface for s in servers):
+        raise HTTPException(status_code=409, detail=f"DHCP server on {interface} already exists")
+    entry = {
+        "interface": interface,
+        "enable": bool(body.get("enable", True)),
+        "range_from": body.get("range_from", ""),
+        "range_to": body.get("range_to", ""),
+        "gateway": body.get("gateway", ""),
+        "domain": body.get("domain", ""),
+        "defaultleasetime": body.get("defaultleasetime", 86400),
+        "maxleasetime": body.get("maxleasetime", 86400),
+        "dnsserver": list(body.get("dnsserver") or []),
+    }
+    servers.append(entry)
+    state["dhcp_applied"] = False
+    return _ok({"id": len(servers) - 1, **entry})
+
+
+@app.post("/api/v2/services/dhcp_server/apply")
+async def apply_dhcp_server(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    state["dhcp_applied"] = True
+    return _ok({"applied": True})
+
+
+@app.patch("/api/v2/system/hostname")
+async def patch_system_hostname(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    body = await _read_json(request) or {}
+    if body.get("hostname"):
+        state["hostname"] = str(body["hostname"])
+    if body.get("domain") is not None:
+        state["domain"] = str(body["domain"])
+    return _ok({"hostname": state["hostname"], "domain": state["domain"]})
+
+
+@app.get("/api/v2/system/hostname")
+async def get_system_hostname(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    return _ok({"hostname": state.get("hostname", ""), "domain": state.get("domain", "")})
+
+
+@app.get("/api/v2/system/dns")
+async def get_system_dns(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    dns = state.setdefault("system_dns", {"dnsallowoverride": True, "dnslocalhost": None, "dnsserver": []})
+    return _ok(copy.deepcopy(dns))
+
+
+@app.patch("/api/v2/system/dns")
+async def patch_system_dns(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    dns = state.setdefault("system_dns", {"dnsallowoverride": True, "dnslocalhost": None, "dnsserver": []})
+    for key in ("dnsallowoverride", "dnslocalhost", "dnsserver"):
+        if key in body:
+            dns[key] = body[key]
+    return _ok(copy.deepcopy(dns))
+
+
+@app.get("/api/v2/services/dns_resolver/settings")
+async def get_dns_resolver_settings(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    resolver = state.setdefault(
+        "dns_resolver",
+        {"enable": True, "port": "53", "dnssec": True, "forwarding": False},
+    )
+    return _ok(copy.deepcopy(resolver))
+
+
+@app.patch("/api/v2/services/dns_resolver/settings")
+async def patch_dns_resolver_settings(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    body = await _read_json(request) or {}
+    resolver = state.setdefault(
+        "dns_resolver",
+        {"enable": True, "port": "53", "dnssec": True, "forwarding": False},
+    )
+    for key, value in body.items():
+        if key != "id" and value is not None:
+            resolver[key] = value
+    return _ok(copy.deepcopy(resolver))
+
+
+@app.post("/api/v2/services/dns_resolver/apply")
+async def apply_dns_resolver(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    return _ok({"applied": True})
+
+
+@app.post("/api/v2/mock/install_pfrest")
+async def mock_install_pfrest(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    _ensure_prov_fields(state)
+    state["pfrest_installed"] = True
+    state["installed"]["pfSense-pkg-RESTAPI"] = "2.7.2"
+    return _ok({"installed": "pfSense-pkg-RESTAPI", "version": "2.7.2", "reboot_required": False})
+
+
+@app.post("/api/v2/mock/reset_bare")
+async def mock_reset_bare(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    fresh = _seed_bare()
+    state.clear()
+    state.update(fresh)
+    return _ok({"reset": True})
+
+
+@app.get("/api/v2/mock/snapshot")
+async def mock_snapshot(state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    return _ok(copy.deepcopy(state))
+
+
+@app.post("/api/v2/mock/restore")
+async def mock_restore(request: Request, state: dict[str, Any] = Depends(get_state)) -> JSONResponse:
+    body = await _read_json(request) or {}
+    snapshot = body.get("snapshot")
+    if not isinstance(snapshot, dict):
+        raise HTTPException(status_code=422, detail="Field 'snapshot' is required")
+    state.clear()
+    state.update(copy.deepcopy(snapshot))
+    return _ok({"restored": True})
 
 
 if __name__ == "__main__":

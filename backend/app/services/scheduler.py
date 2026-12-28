@@ -12,7 +12,7 @@ from ..models import Backup, Node, utcnow
 from ..pfsense import PfSenseError
 from .backups import create_backup
 from .monitor import refresh_all_nodes
-from . import verification
+from . import provisioning, verification
 
 logger = logging.getLogger("pfleet.scheduler")
 
@@ -67,6 +67,12 @@ async def scheduler_loop(runtime: Any) -> None:
             raise
         except Exception:  # noqa: BLE001
             logger.exception("Backup cycle failed")
+        try:
+            await provisioning.expire_overdue_sessions(runtime)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Provisioning rollback timer cycle failed")
         if time.monotonic() - last_verification >= max(30, settings.verification_interval_seconds):
             try:
                 outcome = await verification.verify_all(runtime)
